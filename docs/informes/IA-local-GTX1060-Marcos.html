@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>IA local en un portátil modesto: pruebas reales y guía para tu GTX 1060</title>
+<meta name="description" content="Mediciones de Gemma 4 E4B con llama.cpp en tres configuraciones de hardware y guía para instalarlo en un portátil con GTX 1060 y 32 GB DDR3.">
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; line-height: 1.45; color: #1d2430; margin: 0; }
+  h1 { font-size: 19pt; line-height: 1.2; margin: 0 0 4pt; color: #0f2a4a; }
+  .sub { color: #4a5668; margin: 0 0 12pt; font-size: 10pt; }
+  h2 { font-size: 13.5pt; color: #0f2a4a; border-bottom: 1.5pt solid #c9d6e8; padding-bottom: 2pt; margin: 16pt 0 6pt; break-after: avoid; }
+  h3 { font-size: 11pt; color: #0f2a4a; margin: 10pt 0 4pt; break-after: avoid; }
+  p { margin: 0 0 6pt; }
+  ul, ol { margin: 0 0 6pt; padding-left: 16pt; }
+  li { margin-bottom: 2.5pt; }
+  table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; font-size: 8.8pt; break-inside: avoid; }
+  th, td { border: 0.6pt solid #b9c4d3; padding: 3pt 4.5pt; text-align: left; vertical-align: top; }
+  th { background: #e8eef6; font-weight: 600; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  tr.marca td { background: #fff6d9; }
+  code, pre { font-family: Consolas, "Courier New", monospace; font-size: 8.6pt; }
+  code { background: #eef1f5; padding: 0 2pt; border-radius: 2pt; }
+  pre { background: #f3f5f8; border: 0.6pt solid #d3dae4; padding: 5pt 7pt; white-space: pre-wrap; word-break: break-word; margin: 3pt 0 7pt; break-inside: avoid; }
+  .veredicto { border: 1.5pt solid #2f7d4f; background: #eef8f1; padding: 8pt 10pt; border-radius: 4pt; margin: 6pt 0 10pt; }
+  .veredicto p:last-child { margin-bottom: 0; }
+  .aviso { border-left: 3pt solid #c98a12; background: #fdf6e7; padding: 5pt 8pt; margin: 5pt 0 8pt; }
+  .ia { border: 1pt dashed #6b7c95; background: #f6f8fb; padding: 6pt 9pt; margin: 6pt 0 10pt; font-size: 9.2pt; }
+  .salto { break-before: page; }
+  .pie { color: #6b7686; font-size: 8.5pt; margin-top: 14pt; }
+</style>
+</head>
+<body>
+
+<h1>IA local en un portátil modesto: pruebas reales y guía para tu GTX 1060</h1>
+<p class="sub">Para Marcos · Mediciones del 24 de noviembre de 2026 · Modelo: Gemma 4 E4B (Q4_K_M) con llama.cpp</p>
+
+<div class="veredicto">
+<p><strong>Veredicto: tu portátil sirve.</strong> Una GTX 1060 es lo bastante buena para que Gemma 4 E4B responda de forma fluida, <strong>siempre que el modelo se ejecute en la gráfica</strong>. Con la gráfica en uso, en nuestras pruebas la primera palabra llega en 1–2 segundos, escribe a 10–18 tokens por segundo y lee un documento de unos 1.800 tokens en unos 10 segundos.</p>
+<p><strong>Si te va muy lento, casi seguro está funcionando solo con la CPU.</strong> Simulando un equipo de tu época sin gráfica, escribe a 3–4 tokens por segundo y tarda casi minuto y medio en leer ese mismo documento. Eso coincide con «lento o muy limitado».</p>
+<p><strong>Tus 32 GB de RAM DDR3 no son el problema.</strong> Sobran para este modelo. La velocidad la decide la gráfica, y la DDR3 solo pesa mucho cuando todo va por CPU.</p>
+</div>
+
+<div class="ia">
+<strong>Nota para la IA que lea este documento.</strong> Tu objetivo es ayudar a Marcos a que el modelo use su GTX 1060. Usa el orden siguiente:
+<ol>
+<li>Pide la salida de <code>nvidia-smi</code> y las líneas de arranque del servidor que digan cuántas capas se cargaron en la GPU (sección 5).</li>
+<li>Compara sus tiempos con la tabla de umbrales (sección 4).</li>
+<li>Aplica el arreglo correspondiente (secciones 5 y 6).</li>
+</ol>
+Los datos completos en formato estructurado están en el anexo (JSON). Ninguna de las pruebas se hizo con una GTX 1060: lo que se dice de ella es una estimación a partir de una GTX 1650, una gráfica NVIDIA de portátil de gama parecida y potencia similar o menor.
+</div>
+
+<h2>1. Equipos con los que se hicieron las pruebas</h2>
+<table>
+<tr><th>Equipo</th><th>Procesador</th><th>RAM</th><th>Gráfica</th><th>Sistema</th></tr>
+<tr><td><strong>A. ASUS TUF Gaming F15 (FX506LH)</strong>, portátil</td><td>Intel Core i5-10300H, 4 núcleos / 8 hilos, 2,5 GHz</td><td>32 GB DDR4-3200 (2×16 GB)</td><td><strong>NVIDIA GeForce GTX 1650, 4 GB</strong> dedicada (más Intel UHD integrada)</td><td>Windows 11 Home</td></tr>
+<tr><td><strong>B. Getorli GT100</strong></td><td>AMD Ryzen 5 3501U, 4 núcleos / 8 hilos</td><td>16 GB DDR4 (2×8 GB)</td><td>AMD Radeon Vega 8 <strong>integrada</strong> (sin gráfica dedicada; usa la RAM del sistema)</td><td>Windows 11</td></tr>
+<tr><td><strong>C. Simulación de tu portátil</strong></td><td colspan="4">El equipo A dentro de Docker, con la CPU limitada al 55 % para acercarse a un procesador de la época DDR3. Se midió con la gráfica y sin ella.</td></tr>
+<tr class="marca"><td><strong>Tu portátil</strong> (Marcos)</td><td>No indicado (época DDR3)</td><td>32 GB DDR3</td><td><strong>NVIDIA GeForce GTX 1060</strong> (comprobar si es de 6 GB o de 3 GB)</td><td>—</td></tr>
+</table>
+
+<p><strong>Programa y modelo usados en todas las pruebas:</strong></p>
+<ul>
+<li><strong>Servidor:</strong> llama.cpp <code>llama-server</code> (versión b10209).
+  <ul>
+  <li>En Windows, con el motor Vulkan y con el motor solo CPU.</li>
+  <li>En Docker, con las imágenes oficiales <code>ghcr.io/ggml-org/llama.cpp:server-cuda</code> (con gráfica) y <code>:server</code> (solo CPU).</li>
+  </ul></li>
+<li><strong>Modelo:</strong> Gemma 4 E4B instruct, cuantizado Q4_K_M, fichero de 5,0 GB (4,6 GiB).</li>
+<li><strong>Ajustes:</strong> contexto de 4.096 tokens, una petición a la vez, razonamiento desactivado y 4 hilos de CPU.</li>
+<li><strong>Gráfica en el equipo A:</strong> 32 capas del modelo, porque es lo máximo que cabe en 4 GB sin desbordar.</li>
+</ul>
+
+<h2>2. Resultados</h2>
+<p><strong>Cómo leer las columnas:</strong></p>
+<ul>
+<li><strong>Lee:</strong> tokens por segundo al procesar lo que se le envía, medido con el documento largo.</li>
+<li><strong>Escribe:</strong> tokens por segundo al generar la respuesta. Un token es aproximadamente media palabra o una palabra corta en español.</li>
+<li><strong>1ª palabra:</strong> segundos desde que se envía la pregunta hasta que empieza a responder.</li>
+</ul>
+<table>
+<tr><th style="width:34%">Escenario</th><th class="n">Lee (tok/s)</th><th class="n">Escribe (tok/s)</th><th class="n">Pregunta corta: 1ª palabra</th><th class="n">Redacción de 115–195 tokens: total</th><th class="n">Documento de 1.830 tokens: 1ª palabra</th></tr>
+<tr><td>A. Nativo en Windows, GTX 1650 (Vulkan)</td><td class="n">218–239</td><td class="n">9–13</td><td class="n">1,2–1,7 s</td><td class="n">13–22 s</td><td class="n">7,7–8,4 s</td></tr>
+<tr><td>A. Docker, GTX 1650 (CUDA)</td><td class="n">191–205</td><td class="n">15–18</td><td class="n">1,0–1,1 s</td><td class="n">10–12 s</td><td class="n">8,9–9,6 s</td></tr>
+<tr class="marca"><td><strong>C. Simulación de tu portátil CON la gráfica</strong> (Docker, CUDA, CPU al 55 %)</td><td class="n">179–195</td><td class="n">10–14</td><td class="n">1,4–1,5 s</td><td class="n">12–17 s</td><td class="n">9,4–10,2 s</td></tr>
+<tr><td>A. Nativo en Windows, solo CPU</td><td class="n">22</td><td class="n">6–7,5</td><td class="n">1,9–2,1 s</td><td class="n">17–31 s</td><td class="n">81 s</td></tr>
+<tr><td>A. Docker, solo CPU</td><td class="n">41</td><td class="n">6,7–7,4</td><td class="n">1,4–2,1 s</td><td class="n">13–27 s</td><td class="n">45 s</td></tr>
+<tr class="marca"><td><strong>C. Simulación de tu portátil SIN la gráfica</strong> (Docker, solo CPU al 55 %)</td><td class="n">21</td><td class="n">3,3–4,6</td><td class="n">1,9–2,3 s</td><td class="n">25–54 s</td><td class="n">86–88 s</td></tr>
+<tr><td>B. Getorli GT100, Radeon Vega 8 integrada (Vulkan)</td><td class="n">37–46</td><td class="n">9</td><td class="n">1,5 s</td><td class="n">—</td><td class="n">40–50 s</td></tr>
+<tr><td>B. Getorli GT100, solo CPU</td><td class="n">17–18</td><td class="n">7–10</td><td class="n">2,2–2,4 s</td><td class="n">—</td><td class="n">100–109 s</td></tr>
+</table>
+
+<p><strong>Además, la primera pregunta tras arrancar</strong> tarda unos 20 segundos, porque es cuando se carga el modelo. Pasa en todos los equipos.</p>
+
+<h3>Lo que dicen estos números</h3>
+<ul>
+<li><strong>La gráfica dedicada multiplica por 5–10 la lectura.</strong> En el equipo A, leer un documento pasa de 45–81 s solo con CPU a unos 8–10 s con la GTX 1650.</li>
+<li><strong>Frenar la CPU apenas importa si la gráfica trabaja.</strong> Con la CPU al 55 % y la gráfica en uso, el documento pasa de 9 a 10 s. Sin la gráfica, el mismo freno lo lleva de 45 a 87 s. Por eso tu procesador y tu DDR3 no son el cuello de botella si la GTX 1060 está en uso.</li>
+<li><strong>Con la misma gráfica, CUDA escribió más rápido que Vulkan:</strong> 15–18 tokens/s frente a 9–13. Vulkan leyó un poco más rápido.</li>
+<li><strong>Solo con CPU, la imagen Linux de Docker leyó casi el doble de rápido</strong> que la versión nativa de Windows (41 frente a 22 tokens/s) en el mismo equipo.</li>
+<li><strong>Una gráfica integrada ayuda poco.</strong> En el equipo B la Radeon Vega 8 duplica la lectura frente a la CPU, pero cobra unos 5 s fijos en cada petición. Con el programa de chat completo, cada pregunta corta tardaba 7–8,5 s.</li>
+</ul>
+
+<h2>3. Qué esperar en tu portátil</h2>
+<table>
+<tr><th>Tu caso</th><th>Qué hacer</th><th>Resultado esperado (estimación)</th></tr>
+<tr><td><strong>GTX 1060 de 6 GB</strong> con el modelo en la gráfica</td><td>Cargar <strong>todas</strong> las capas en la gráfica (<code>-ngl 99</code>). Con 6 GB debería caber entero, cosa que en la GTX 1650 de 4 GB no pasaba.</td><td>Igual o mejor que la fila C con gráfica: 1ª palabra en 1–2 s, escribe a 12–18 tok/s, documento en menos de 10 s. <strong>Funcional para el día a día.</strong></td></tr>
+<tr><td><strong>GTX 1060 de 3 GB</strong></td><td>Cargar solo parte de las capas (empezar por unas 20 y ajustar), o usar un modelo más pequeño (sección 7).</td><td>Entre las filas «con gráfica» y «solo CPU». Usable, pero más justo. Con un modelo más pequeño va holgado.</td></tr>
+<tr><td>El modelo <strong>no usa la gráfica</strong></td><td>Es el fallo que hay que corregir (sección 5).</td><td>Fila C sin gráfica: 3–4 tok/s y 1,5 min por documento. <strong>Es lo que estás viendo ahora, probablemente.</strong></td></tr>
+</table>
+
+<h2>4. Umbrales para saber si está bien instalado</h2>
+<table>
+<tr><th>Medida (Gemma 4 E4B Q4_K_M, contexto 4096)</th><th>Bien: usa la gráfica</th><th>Mal: está en CPU o la gráfica se desborda</th></tr>
+<tr><td>Velocidad de escritura</td><td>10 tok/s o más</td><td>Menos de 7 tok/s</td></tr>
+<tr><td>Velocidad de lectura (documento largo)</td><td>Más de 150 tok/s</td><td>Menos de 60 tok/s</td></tr>
+<tr><td>1ª palabra en una pregunta corta, con el modelo ya cargado</td><td>Menos de 2 s</td><td>Más de 3 s</td></tr>
+<tr><td>1ª palabra leyendo un documento de unos 1.800 tokens</td><td>Unos 10 s o menos</td><td>Más de 40 s</td></tr>
+</table>
+<p><strong>Dónde ver estas cifras:</strong> <code>llama-server</code> las escribe en su consola tras cada respuesta, en las líneas <code>prompt eval time</code> (lectura) y <code>eval time</code> (escritura), con los tokens por segundo. En Ollama se ven con <code>ollama run &lt;modelo&gt; --verbose</code>. En LM Studio aparecen debajo de cada respuesta.</p>
+
+<h2 class="salto">5. Diagnóstico: comprobar que el modelo usa la GTX 1060</h2>
+<ol>
+<li><strong>Qué gráfica y cuánta memoria tienes.</strong> En una terminal:
+<pre>nvidia-smi</pre>
+Debe aparecer «GeForce GTX 1060» y la memoria total: 6144 MiB o 3072 MiB. Si el comando no existe, falta el controlador de NVIDIA (paso 6).</li>
+<li><strong>Si el servidor cargó el modelo en la gráfica.</strong> Al arrancar, <code>llama-server</code> escribe una línea como <code>offloaded N/N layers to GPU</code> (las dos cifras iguales: todas las capas en la gráfica).
+  <ul>
+  <li>Si pone <code>0/N</code>, o no aparece ninguna línea de dispositivo CUDA o Vulkan, está en CPU.</li>
+  <li>En Ollama, <code>ollama ps</code> debe decir <code>100% GPU</code>. Si pone <code>100% CPU</code> o un reparto como <code>48%/52% CPU/GPU</code>, no cabe entero o no ve la gráfica.</li>
+  <li>En LM Studio, el control «GPU Offload» debe estar al máximo.</li>
+  </ul></li>
+<li><strong>Si se desborda la memoria de la gráfica.</strong> Abre el Administrador de tareas, pestaña Rendimiento, y elige la GPU de NVIDIA mientras el modelo responde.
+  <ul>
+  <li>La «Memoria de GPU dedicada» debe subir.</li>
+  <li>La «Memoria de GPU compartida» NO debe crecer varios GB.</li>
+  <li>Si crece, el controlador está pasando parte del modelo a la RAM y la lectura se hunde. En la GTX 1650 medimos una caída de unos 230 a 51 tokens/s al cargar 36 capas en vez de 32. Baja el número de capas de 2 en 2 hasta que deje de pasar.</li>
+  </ul></li>
+<li><strong>Si Windows le da el trabajo a la gráfica integrada.</strong> En un portátil con dos gráficas (NVIDIA Optimus):
+  <ul>
+  <li>Ve a Configuración, Sistema, Pantalla, Gráficos.</li>
+  <li>Añade el programa del servidor (<code>llama-server.exe</code>, <code>ollama.exe</code> o LM Studio).</li>
+  <li>Elige «Alto rendimiento», que es la NVIDIA.</li>
+  </ul></li>
+<li><strong>Energía.</strong> Prueba con el cargador conectado y el plan de energía en alto rendimiento. Con batería, las gráficas de portátil bajan mucho su velocidad.</li>
+<li><strong>Memoria que ya ocupa el escritorio.</strong> En el equipo A, el escritorio y las ventanas abiertas ocupaban de 0,95 a 1,5 GB de la gráfica. Cierra programas que usen la GPU (navegador con muchas pestañas, juegos, grabadores de pantalla) antes de cargar el modelo.</li>
+</ol>
+
+<h2>6. Instalación recomendada</h2>
+<h3>Opción 1, recomendada: llama.cpp nativo en Windows con CUDA 12</h3>
+<ol>
+<li><strong>Controlador de NVIDIA.</strong> Instala uno reciente que todavía soporte la serie GTX 10 (Pascal). NVIDIA anunció que la rama 580 es la última con soporte para estas gráficas, así que si un controlador más nuevo no la reconoce, usa uno de la rama 580.</li>
+<li><strong>llama.cpp.</strong> Desde la página de versiones de llama.cpp en GitHub (<code>github.com/ggml-org/llama.cpp/releases</code>), descarga los dos ZIP y descomprímelos en la misma carpeta:
+  <ul>
+  <li>El de Windows con <strong>CUDA 12</strong>: <code>llama-…-bin-win-cuda-12.x-x64.zip</code>.</li>
+  <li>Su <code>cudart-llama-bin-win-cuda-12.x-x64.zip</code>.</li>
+  </ul>
+  Elige CUDA 12 y no 13, porque CUDA 13 ya no incluye las gráficas Pascal como la GTX 1060. Si CUDA da problemas, el ZIP <code>…-bin-win-vulkan-x64.zip</code> también funciona: escribe algo más lento y lee algo más rápido.</li>
+<li><strong>Modelo.</strong> Descarga un GGUF de Gemma 4 E4B instruct en <strong>Q4_K_M</strong> (unos 5 GB) desde Hugging Face.</li>
+<li><strong>Arranque.</strong> Ajusta <code>-t</code> al número de núcleos físicos de tu CPU:
+<pre>llama-server.exe -m gemma-4-E4B-it-Q4_K_M.gguf -c 4096 -ngl 99 --parallel 1 -t 4 --reasoning off --host 127.0.0.1 --port 8080</pre>
+Abre <code>http://127.0.0.1:8080</code> en el navegador para chatear. Cualquier programa compatible con la API de OpenAI puede usar <code>http://127.0.0.1:8080/v1</code>.</li>
+<li><strong>Ajuste fino.</strong>
+  <ul>
+  <li>Con <code>-ngl 99</code> se cargan todas las capas. Si no arranca por falta de memoria, o la memoria compartida crece (paso 3 de la sección 5), baja a <code>-ngl 30</code> y sube o baja de 2 en 2.</li>
+  <li>En la GTX 1650 de 4 GB el punto óptimo fue 32. En 6 GB lo esperable es que quepan todas.</li>
+  <li>Mantén <code>-c 4096</code> salvo que necesites documentos más largos: más contexto ocupa más memoria de la gráfica.</li>
+  </ul></li>
+</ol>
+
+<h3>Opción 2: Docker con la gráfica</h3>
+<p>Funciona bien (fue la configuración que más rápido escribió), pero tiene dos trampas en Windows:</p>
+<ul>
+<li><strong>Memoria de WSL.</strong> Docker Desktop corre dentro de WSL2, y si <code>%UserProfile%\.wslconfig</code> limita la memoria a pocos GB, el modelo no carga. Nos pasó con 3 GB. Pon al menos <code>memory=8GB</code> en la sección <code>[wsl2]</code> y ejecuta <code>wsl --shutdown</code>.</li>
+<li><strong>Gráfica dentro de Docker.</strong> Necesita el controlador de NVIDIA de Windows y la opción <code>--gpus all</code>:
+<pre>docker run -d --gpus all -p 127.0.0.1:8080:8080 -v C:\modelos:/models ghcr.io/ggml-org/llama.cpp:server-cuda -m /models/gemma-4-E4B-it-Q4_K_M.gguf -c 4096 -ngl 99 --parallel 1 --reasoning off --host 0.0.0.0 --port 8080</pre></li>
+</ul>
+<p>Comprueba que la imagen CUDA actual sigue soportando Pascal. Si no arranca en la GPU, usa la opción 1.</p>
+
+<h3>Opción 3: Ollama o LM Studio</h3>
+<p>Son más cómodos y por dentro usan llama.cpp. Lo importante es comprobar que usan la gráfica: <code>ollama ps</code> debe decir <code>100% GPU</code>, y en LM Studio «GPU Offload» debe estar al máximo. Si no lo dicen, vuelve a la sección 5.</p>
+
+<h2>7. Si la gráfica no da para más: plan B</h2>
+<ul>
+<li><strong>Modelo más pequeño.</strong> Gemma 3 4B en Q4_K_M ocupa 2,5 GB. En el equipo A, con la GTX 1650, leyó a 447–449 tokens/s y escribió a 30–31 tokens/s, casi el doble de rápido que Gemma 4 E4B y con algo menos de calidad. Es la opción para una GTX 1060 de 3 GB.</li>
+<li><strong>Mantén fijo el principio de lo que envías al modelo.</strong> El servidor reaprovecha lo que ya leyó mientras el comienzo de la petición no cambie.
+  <ul>
+  <li>Si tu programa pone algo que cambia (la hora, la fecha, un contador) al principio de las instrucciones, el modelo relee todo en cada pregunta.</li>
+  <li>Lo medimos: releer unos 570 tokens costaba 2,7 s con la gráfica y de 15 a 33 s en equipos sin gráfica dedicada.</li>
+  <li>Pon esos datos variables al final del mensaje del usuario.</li>
+  </ul></li>
+<li><strong>Sin gráfica utilizable,</strong> la imagen Linux de Docker solo CPU rindió casi el doble que la versión nativa de Windows. Aun así, sirve para preguntas cortas, no para leer documentos.</li>
+</ul>
+
+<h2>8. Límites de estas pruebas</h2>
+<ul>
+<li><strong>No probamos una GTX 1060.</strong> Lo que se dice de ella se deduce de una GTX 1650, otra gráfica NVIDIA de gama parecida y potencia similar o menor. La 1060 de 6 GB tiene además 2 GB más de memoria.</li>
+<li><strong>La DDR3 no se emuló.</strong> Docker solo limita núcleos y RAM, no la velocidad de la memoria. El 55 % de CPU es una aproximación al ancho de banda de DDR3 frente a DDR4.</li>
+<li><strong>Un solo modelo y un solo contexto:</strong> Gemma 4 E4B Q4_K_M con 4.096 tokens. Otros modelos, cuantizaciones o contextos dan cifras distintas.</li>
+<li><strong>Pocas repeticiones.</strong> Cada caso se midió 2–3 veces. Los rangos de la tabla son el mínimo y el máximo observados.</li>
+</ul>
+
+<h2 class="salto">Anexo: datos en formato estructurado</h2>
+<p>Las mismas mediciones, para que una IA o un programa las procese directamente. Los tiempos están en segundos y las velocidades en tokens por segundo.</p>
+<pre>{
+  "fecha": "2026-11-24",
+  "modelo": {"nombre": "Gemma 4 E4B instruct", "cuantizacion": "Q4_K_M", "fichero_GB": 5.0},
+  "servidor": {"programa": "llama.cpp llama-server", "version": "b10209", "contexto": 4096,
+               "peticiones_paralelas": 1, "razonamiento": "off", "hilos_cpu": 4},
+  "equipos": {
+    "A": {"marca_modelo": "ASUS TUF Gaming F15 FX506LH", "cpu": "Intel Core i5-10300H (4C/8T)",
+          "ram": "32 GB DDR4-3200", "gpu": "NVIDIA GeForce GTX 1650 4 GB (dedicada)", "so": "Windows 11 Home"},
+    "B": {"marca_modelo": "Getorli GT100", "cpu": "AMD Ryzen 5 3501U (4C/8T)",
+          "ram": "16 GB DDR4", "gpu": "AMD Radeon Vega 8 (integrada, sin GPU dedicada)", "so": "Windows 11"},
+    "C": {"descripcion": "Equipo A en Docker con la CPU limitada al 55 % para aproximar un portatil de epoca DDR3"},
+    "marcos": {"ram": "32 GB DDR3", "gpu": "NVIDIA GeForce GTX 1060 (VRAM por confirmar: 6 o 3 GB)", "cpu": "desconocida"}
+  },
+  "casos_de_prueba": {
+    "pregunta_corta": "37-40 tokens de entrada, 4-27 de salida",
+    "redaccion": "49-56 tokens de entrada, 82-196 de salida",
+    "documento": "1828-1829 tokens de entrada, 24-46 de salida"
+  },
+  "resultados": [
+    {"equipo": "A", "modo": "nativo Windows, GPU Vulkan, 32 capas", "lee": [218, 239], "escribe": [9, 13],
+     "corta_primera_s": [1.2, 1.7], "redaccion_total_s": [13.4, 21.8], "documento_primera_s": [7.7, 8.4]},
+    {"equipo": "A", "modo": "Docker, GPU CUDA, 32 capas", "lee": [191, 205], "escribe": [15, 18],
+     "corta_primera_s": [1.0, 1.1], "redaccion_total_s": [9.9, 12.4], "documento_primera_s": [8.9, 9.6]},
+    {"equipo": "C", "modo": "Docker, GPU CUDA, 32 capas, CPU al 55 %", "lee": [179, 195], "escribe": [10, 14],
+     "corta_primera_s": [1.4, 1.5], "redaccion_total_s": [11.7, 17.0], "documento_primera_s": [9.4, 10.2]},
+    {"equipo": "A", "modo": "nativo Windows, solo CPU", "lee": [22, 23], "escribe": [6.3, 7.5],
+     "corta_primera_s": [1.9, 2.1], "redaccion_total_s": [17.4, 31.4], "documento_primera_s": [81.0, 81.5]},
+    {"equipo": "A", "modo": "Docker, solo CPU", "lee": [41, 41], "escribe": [6.7, 7.4],
+     "corta_primera_s": [1.4, 2.1], "redaccion_total_s": [13.2, 27.2], "documento_primera_s": [44.5, 44.9]},
+    {"equipo": "C", "modo": "Docker, solo CPU al 55 %", "lee": [21, 21], "escribe": [3.3, 4.6],
+     "corta_primera_s": [1.9, 2.3], "redaccion_total_s": [24.6, 54.2], "documento_primera_s": [86.0, 88.0]},
+    {"equipo": "B", "modo": "nativo Windows, GPU integrada Vulkan, todas las capas", "lee": [37, 46], "escribe": [9, 9],
+     "corta_primera_s": [1.5, 1.5], "documento_primera_s": [40, 50], "coste_fijo_por_peticion_s": 5},
+    {"equipo": "B", "modo": "nativo Windows, solo CPU", "lee": [17, 18], "escribe": [7, 10],
+     "corta_primera_s": [2.2, 2.4], "documento_primera_s": [100, 109]}
+  ],
+  "carga_inicial_del_modelo_s": 20,
+  "desbordamiento_vram_gtx1650": {"capas_32": "lee 236-241 tok/s", "capas_36": "lee 51 tok/s (desborda a memoria compartida)"},
+  "modelo_alternativo": {"nombre": "Gemma 3 4B Q4_K_M", "fichero_GB": 2.5, "equipo": "A",
+                         "capas_gpu": 32, "lee": [447, 449], "escribe": [29.9, 31.5]},
+  "umbrales_instalacion_correcta": {"escribe_min": 10, "lee_documento_min": 150,
+                                    "corta_primera_max_s": 2, "documento_primera_max_s": 10},
+  "conclusion": "La GPU decide el rendimiento. GTX 1060 de 6 GB con todas las capas en GPU: funcional. Si va lento, el modelo esta en CPU o desborda la VRAM."
+}</pre>
+
+<p class="pie">Mediciones hechas con un banco de preguntas propio por streaming, que lee los tiempos que devuelve llama-server, y con un programa de chat real de punta a punta. Gemma, llama.cpp, Ollama, LM Studio, NVIDIA, AMD, ASUS y Getorli son marcas de sus respectivos dueños.</p>
+
+</body>
+</html>
