@@ -376,8 +376,15 @@ The `.gguf` files can be different ones: what has to match
   in every request, the `Extra` field): Qwen3 reasons by default and `AI`
   does not show that reasoning, so every question would mean 1 to 5 minutes
   of blank screen (measured on the author's computer).
-- The context is set by the server. With 4,096 tokens, inputs of up to about
-  3,000 fit; if `HTTP 400` shows up in a long chat, use `/new`.
+- The context is set by the server, and a long chat ends up not fitting.
+  When that happens, `AI` stops sending the model the oldest half of the
+  conversation and carries on; before, the question failed with `HTTP 400`,
+  and so did every later one, until `/new`. With the local server it does
+  not wait for the failure: it drops that half as soon as what is kept goes
+  past 55 % of the context, so the next question has room. It says so every
+  time. What is dropped stays in the program's memory (`/save` saves the
+  whole chat); it just stops travelling. And if an answer is cut off for
+  lack of room, it says so instead of treating it as complete.
 - With more context, more text travels. `AI` asks the local server what
   context the model was started with (`/v1/models`, without waking it up)
   and scales the caps on what goes along with the question: with
@@ -385,6 +392,17 @@ The `.gguf` files can be different ones: what has to match
   much text from each page it searches. Never more than double, and with
   4,096 or when the server does not say (Ollama, the internet providers)
   everything stays as it was.
+- The tools offered to the model are the same for the whole conversation:
+  they depend on what you have turned on (`/web`, `/computer`, commands,
+  documents), not on each question. The local server only reuses what it
+  has already read while the start of the request stays the same, and
+  Gemma 4 carries the tools at the start: when the list changed from one
+  question to the next, the whole conversation was read again. What applies
+  to a single question ("the data is already above", "that is about another
+  device") goes in a note at the end of it, and if the model asks for a tool
+  that does not apply this time, `AI` does not run it and says so. In an
+  8-question conversation with documents, from 60.7 to 32.8 s (GTX 1650,
+  2026-11-29).
 - Another port, other model names or another start command: `$AI_LLAMA_URL`,
   the `Model` field and `$AI_LLAMA_HINT` in `lib/providers.ps1`.
 - `AI -Check` reads `/v1/models` and, for the local providers, also checks
@@ -412,7 +430,13 @@ ai > The dollar exchange rate in Nicaragua today is 36.81 córdobas (selling)...
   xAI, Ollama and llama-server). What does not change over time ("what is
   748 times 6", "what is a BOM") it answers on its own, right away; prices,
   exchange rates, weather, news or results call for a search. At most two
-  searches per question.
+  searches per question. The note that explains this says "only when" and
+  names what it already knows (general knowledge, explanations, arithmetic,
+  translations, advice, writing): with the previous wording Gemma 4 E4B
+  searched needlessly in 24 of 80 questions ("who was Rubén Darío", "what is
+  photosynthesis"), and each needless search is several seconds of waiting;
+  with this one, in none, and it
+  still searches when it should (48 of 48, 2026-11-29).
 - **Only if there is a connection**: before each question it tries a
   connection to `html.duckduckgo.com:443` with a 2 s limit (remembered for
   60 s if there is a connection and 15 s if not). Without a connection the
@@ -422,7 +446,11 @@ ai > The dollar exchange rate in Nicaragua today is 36.81 córdobas (selling)...
 - **What it reads**: the DuckDuckGo results (free, no key) with their
   summaries and the text of the first two pages that can be read, trimmed
   to 1,800 characters per page to fit in the local server's 4096 tokens
-  (3,600 if the server has 8192). It never requests addresses on
+  (3,600 if the server has 8192). From a page that does not fit even in
+  twice that, it is not just the start that travels: half the room goes to
+  the start and the other half to the pieces that carry the words of the
+  search, with the lines that follow them (the fact is usually right below
+  the line that names it). It never requests addresses on
   the home network (127.0.0.1, 192.168.x.x...), even if a result points
   there. After searching, the model answers with temperature 0.2 to stick to
   what it read.
@@ -723,7 +751,7 @@ an entry there.
     not stop "give me the btc price".
   - `/command public-ip` runs it without going through the model.
 - **The output goes in as data**, labeled with the server it comes from.
-  After running a saved command no more tools are offered in that turn, so
+  After running a saved command no more tools are served in that turn, so
   that an outside answer cannot chain another action.
 
 ### Limits
@@ -1175,7 +1203,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\probar.ps1
 ```
 
 Without a model and without internet it takes about 30 seconds and runs
-eight tests:
+nine tests:
 
 | Test | What it checks |
 | --- | --- |
@@ -1186,6 +1214,7 @@ eight tests:
 | `consultas.ps1` | Web queries, with a sample page (`datos/consulta.html`): finding labels, the blocks and the missing data, JSON pages, the JSON that comes out, what the model proposes, saving and loading, and which requests go to the internet. |
 | `documentos.ps1` | Documents of an invented hardware store in every format, created on the fly in a temporary folder (there are no binaries in the repository). It checks each reader (and real test PDFs: compressed, with objects inside streams, subset fonts with ToUnicode, letters by their name, and the ones that are not read: scanned, protected, without a letter table and broken), the passages, what is reread and what is not, the saved index, 15 questions that have to find their passage and 6 that must not bring up documents, the conversational requests and the order of the `/documents` commands, and also forgetting. With `-Crear <folder>` it only creates the hardware store, to try it by hand. |
 | `negocio.ps1` | A whole invented business, the Panadería y Cafetería La Espiga (a bakery and café): who they are, services and prices, staff, hours per branch, vacations and leave, rules, procedures, complaints, orders, suppliers, food safety, inventory, and needs and goals. It comes in thirteen formats (the cake catalog is a PDF), with traps: data that is not there, two schedules, a scanned invoice in PDF and a Word temp file. Without the model it checks the processing: what is read from each file, that each of the 34 questions finds its document, and forgetting. With `-Crear <folder>` it only creates the documents. With `-Idioma en`, the same with a business in English (Linden Street Coffee House, a US coffee shop, in `negocio-en.ps1`) and the program in English; `probar.ps1` does not run it on its own. |
+| `turno.ps1` | That the tools and the system note sent to the model are the same for the whole conversation. It runs the real turn of `bin/ai.ps1` with a fake model that follows a script: the computer shortcut, another device, three searches requested, saved commands, documents with and without passages, `/search`, and that what does not apply is refused instead of run. Also the conversation that no longer fits in the context: that the oldest half is dropped and the question is retried, that the memory stays whole, and the notice of the answer that was cut off. |
 | `dialogo.ps1 -SoloReconocer` | Recognizing when a sentence asks to save a command (`datos/peticiones.txt`) and reading what the model proposes. |
 
 Options:

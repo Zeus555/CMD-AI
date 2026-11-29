@@ -8,6 +8,243 @@ Las fechas son las de los commits. Lo más nuevo va arriba.
 
 ---
 
+## 2026-11-29 — Las otras tres mejoras de la revisión de Gemma 4
+
+Se pidió hacer todo lo que quedaba de la revisión. Son tres cambios
+independientes; cada uno con lo que se midió.
+
+### Buscar solo cuando hace falta
+
+**Qué pasaba.** Con la búsqueda activada, Gemma 4 E4B pedía `buscar_web`
+para cosas que sabe: «¿quién fue Rubén Darío?», «¿qué es la inflación?»,
+«¿por qué el cielo es azul?», una receta. Cada búsqueda de más es buscar,
+leer dos páginas y que el modelo las lea.
+
+**La causa era una frase.** La nota de sistema decía «úsala cuando la
+pregunta necesite datos actuales o que no conoces con seguridad». Medido con
+la petición real (`Get-AITurnMessages`, las dos herramientas, temperatura
+0,7), 20 preguntas que no necesitan buscar y 12 que sí, cada una dos veces:
+
+| Nota de sistema | Busca sin hacer falta | No busca cuando hace falta |
+| --- | --- | --- |
+| La de antes | 12 de 40 | 0 de 24 |
+| Sin frase sobre la búsqueda (solo la descripción de la herramienta) | 3 de 40 | 0 de 24 |
+| «…Si puedes contestar bien con lo que ya sabes, contesta sin buscar» | 4 de 40 | 0 de 24 |
+| «Úsala solo cuando… Lo que ya sabes (cultura general, explicaciones, cuentas, traducciones, consejos, redactar) contéstalo directamente, sin buscar» | 0 de 40 | 0 de 24 |
+
+La última es la que queda. Como se escribió mirando esas preguntas, se probó
+después con otras 32 distintas, también dos veces: la de antes, 12 de 40 y
+0 de 24; la nueva, 0 de 40 y 0 de 24. En total, de 24 de 80 a 0 de 80, y
+busca las 48 veces que toca.
+
+Sin probar: la versión en inglés de la nota, y otros modelos (los de
+internet siguen su propio criterio).
+
+### La charla que ya no cabe
+
+**Qué pasaba.** Una charla larga acababa por no caber en el contexto del
+servidor. Desde ese momento cada pregunta fallaba con `HTTP 400` (y antes
+de fallar se repetía tres veces, por el recorte de resultados de búsqueda,
+que ahí no tenía nada que recortar) hasta que el usuario hacía `/new`. Y una
+respuesta cortada por llenarse el contexto se daba por completa: `core.ps1`
+no miraba por qué había terminado.
+
+**Qué cambia.**
+
+- `Invoke-AIChat` devuelve por qué terminó la respuesta (`Finish`) y cuántos
+  tokens lleva la charla con ella (`Tokens`), que `llama-server` da en
+  `timings` y otros servidores en `usage`.
+- `$script:Olvidados`: cuántos mensajes del principio de la charla dejan de
+  viajar. Siguen en la memoria (y `/save` guarda la charla entera);
+  `Get-AITurnMessages` se los salta. `/new` lo pone a cero.
+- Si la petición no cabe, se suelta la mitad más antigua de los turnos que
+  aún viajan y se repite, las veces que haga falta (`Get-AICorteCharla`, en
+  `lib/core.ps1`). Vale para cualquier proveedor que conteste con ese error.
+- Con el servidor local no se espera al fallo: al acabar cada turno, si lo
+  que queda guardado pasa del 55 % del contexto, se suelta ya esa mitad. El
+  45 % libre es lo que puede necesitar la pregunta siguiente en el peor caso
+  (dos búsquedas, o los fragmentos de los documentos, más la respuesta), y
+  es la misma proporción con 4096 que con 8192 porque esos topes crecen con
+  el contexto. Sin esto, cerca del límite la petición cabe pero la respuesta
+  no, y sale cortada.
+- Una respuesta que termina con `finish_reason = length` se avisa.
+
+Se suelta la mitad de golpe y no un turno cada vez porque cada corte cambia
+el principio de la petición y el servidor relee lo que queda.
+
+**Medido** con el `Invoke-AITurn` real y Gemma 4 E4B (8192 tokens): una
+charla de 25 turnos que pega en cada uno un informe de unos 690 tokens.
+
+| | Antes | Ahora |
+| --- | --- | --- |
+| Preguntas contestadas | 14 de 25 (11 seguidas con `HTTP 400`) | 25 de 25 |
+| «¿De qué negocio era el informe 23?» | «No tengo información» | «Carnicería» (correcto) |
+
+**Lo que cuesta.** En esa charla, que es un caso extremo (cada turno ocupa
+el 8 % del contexto), se soltó seis veces, una cada tres turnos, y la
+pregunta que sigue a cada una tardó unos 16 s en vez de 6 por la relectura.
+En una charla normal los turnos son tres o cuatro veces más cortos y pasará
+otras tantas veces menos, pero eso está sin medir. Y lo soltado se olvida:
+el modelo ya no sabe de qué se habló al principio.
+
+### Los pasajes de la página, no solo el principio
+
+**Qué pasaba.** De cada página buscada se mandaba el principio, hasta el
+tope (1800 caracteres; 3600 con 8192 tokens). Si el dato estaba más abajo,
+no viajaba.
+
+**Qué cambia.** `Select-AIWebPasajes` (`lib/web.ps1`): de una página que no
+cabe ni en el doble del tope, la mitad del sitio es para el principio y la
+otra mitad para los trozos que traen las palabras de la búsqueda, cada uno
+con las dos líneas que le siguen (el dato va muchas veces debajo de la línea
+que lo nombra). Las palabras que salen en casi toda la página pesan poco. Si
+ninguna línea las trae, o la página cabe en el doble del tope, va el
+principio, como antes.
+
+**Medido** con páginas de verdad: 20 búsquedas, las dos primeras páginas de
+cada una (39), guardadas para comparar siempre lo mismo, y una expresión por
+búsqueda que reconoce el dato pedido en el texto que viajaría.
+
+| Tope por página | El dato viaja (de 39 páginas) | Búsquedas con el dato en alguna página (de 20) |
+| --- | --- | --- |
+| 1800, el principio | 24 | 16 |
+| 1800, pasajes | 28 | 19 |
+| 3600, el principio | 31 | 19 |
+| 3600, pasajes | 32 | 19 |
+
+Es decir: ayuda a los modelos con 4096 tokens (`gemma3`, `qwen`, el servidor
+de `sentinel020`) y con Gemma 4 a 8192 es casi indiferente, porque con 3600
+caracteres el principio ya traía el dato casi siempre. Lo que más hizo por
+la búsqueda fue doblar el contexto (de 16 a 19 búsquedas con el dato).
+
+**Dos avisos sobre esa medida.** La primera versión, sin la regla del doble
+y con solo un quinto para el principio, no mejoraba (24 y 26 con 1800, con
+cinco páginas que perdían el dato): la regla y el reparto se fijaron después
+de ver esos resultados, con las mismas páginas, así que la mejora real puede
+ser menor. Y lo medido es si el dato viaja, no si el modelo contesta mejor:
+eso no se ha probado.
+
+Elegir tarda como mucho 0,23 s en una página de 96.000 caracteres.
+
+### Las pruebas y la validación
+
+`tests\turno.ps1` comprueba ahora también la charla que no cabe (el corte,
+que se repite la pregunta, que la memoria queda entera, el aviso de la
+respuesta cortada, el 55 %): 42 comprobaciones. `tests\documentos.ps1`,
+ocho más para los pasajes. `tests\probar.ps1`: las 9 pasan.
+
+Con los cuatro cambios del día juntos y Gemma 4 E4B: la batería del negocio,
+91 de 91; otro aparato, busca 12 de 12; atajo del equipo, contesta sin pedir
+la herramienta 12 de 12. La batería tarda lo mismo que con el código del día
+anterior: pasadas una detrás de otra, 5,9 y 6,0 s de media por pregunta.
+(Por la mañana eran 5,1 s: al final el servidor escribía más despacio, 13
+tokens/s frente a 15,8, tras más de una hora de pruebas seguidas, y eso
+afecta igual a los dos códigos.)
+
+Sin repetir con el modelo: el negocio en inglés. Sin tocar: la copia del
+cliente en `sentinel020`.
+
+---
+
+## 2026-11-29 — Las mismas herramientas en toda la charla
+
+**La petición.** De la revisión de Gemma 4 E4B quedó pendiente esto: el
+cliente quitaba y ponía herramientas según la pregunta, y cada cambio obligaba
+al servidor a releer la charla entera.
+
+**Por qué pasaba.** `llama-server` reaprovecha lo ya leído mientras el
+principio de la petición no cambie, y la plantilla de Gemma 4 escribe las
+herramientas (y la nota de sistema que las presenta) antes de la
+conversación. La lista cambiaba por cinco motivos, todos de una sola
+pregunta: el atajo ya había leído los datos del equipo, la pregunta nombraba
+otro aparato, ya viajaban los fragmentos de los documentos, era «¿qué hora
+es?» o un `/buscar` (sin aviso de documentos), o se había llegado a un tope
+dentro del turno (dos búsquedas, una consulta a los documentos, un comando
+guardado). Con documentos pasaba casi en cada pregunta, porque unas llevan
+fragmentos y otras no.
+
+**Qué cambia.** Lo que se ofrece depende ahora solo de lo que está activado
+(`/web`, `/equipo`, comandos, documentos), no de la pregunta ni de la vuelta
+(`Invoke-AITurn`, en `bin/ai.ps1`). Lo que antes se resolvía quitando la
+herramienta se resuelve de dos maneras que no tocan el principio de la
+petición:
+
+- Un aviso al final de la pregunta, detrás del reloj (`-Aviso` de
+  `Get-AITurnMessages`): «los datos de este equipo ya van arriba», «la
+  pregunta nombra otro aparato», «la salida del comando ya va arriba».
+- Si el modelo pide igual una herramienta que esa vez no toca, no se ejecuta
+  y recibe el motivo en vez del resultado: ya se hicieron las dos búsquedas,
+  lo de los documentos ya lo tiene delante, la pregunta es de otro aparato,
+  tras un comando guardado no se atiende nada más. Esto último era y sigue
+  siendo una defensa: la salida de un comando puede venir de fuera y no debe
+  encadenar otra acción. Antes lo impedía que no hubiera herramientas; ahora,
+  que el programa no las ejecuta.
+
+Para acabar siempre: tras cuatro vueltas con herramienta o dos peticiones no
+atendidas, la última vuelta va sin herramientas (esa sí relee la charla).
+
+Dos cambios de comportamiento pequeños: tras el atajo del equipo el modelo
+puede pedir una lectura más (antes ninguna), y con `/buscar` y documentos
+activados el aviso de los documentos y su herramienta siguen ahí.
+
+**El riesgo era que el modelo se portara peor**, porque dos de esas
+herramientas se quitaban por algo medido: con `datos_equipo` a la vista
+contestaba «no puedo saber la batería de un iPhone 15» en vez de buscar, y
+tras el atajo la pedía otra vez. Medido con el `Invoke-AITurn` real y Gemma 4
+E4B, cada pregunta dos veces en charla nueva, con el código anterior y con
+este:
+
+| | Antes | Ahora |
+| --- | --- | --- |
+| Otro aparato (6 preguntas): busca en internet | 10 de 12 (las otras 2, de memoria) | 12 de 12 |
+| Atajo del equipo (6 preguntas): contesta sin pedir la herramienta | 12 de 12 | 12 de 12 |
+| Batería del negocio con el modelo | 91 de 91, 5,1 s de media | 91 de 91, 5,1 s de media |
+
+**Lo que se gana**, en tokens que el servidor tuvo que leer (los apunta él en
+su registro) y en segundos, con temperatura 0 en la GTX 1650:
+
+| Charla de 8 preguntas | Antes | Ahora |
+| --- | --- | --- |
+| General, con búsqueda y datos del equipo | 7.069 tokens | 2.641 tokens |
+| Con los documentos del negocio | 11.259 tokens, 60,7 s | 3.636 tokens, 32,8 s |
+
+Las dos charlas alternan a propósito preguntas que antes cambiaban la lista
+con otras que no: es el caso malo del código anterior, no la media. En la
+general los segundos casi no cambian (65,1 y 60,1) porque ahí manda lo que
+tarda en escribir. La primera pregunta de la charla con documentos encontró
+el principio ya leído de la pasada anterior; en frío serían unos 750 tokens
+más. Donde más pesa es en charlas largas y en equipos sin gráfica, que leen
+diez veces más despacio.
+
+**Lo que cuesta.** Una pregunta suelta que salta el atajo del equipo lleva
+ahora las dos herramientas en vez de una y el aviso. Con el principio ya
+leído son 23 tokens más en cinco de las seis preguntas probadas; en la sexta
+el servidor releyó 400 de más (666 en vez de 268, las dos veces), por lo del
+punto de control de abajo. En frío, la herramienta de más está sin medir.
+
+**Visto de paso, sin tocar.**
+
+- El servidor no siempre retoma justo donde cambia la petición: con Gemma 4
+  (atención de ventana deslizante) vuelve al último punto de control anterior,
+  y a veces relee varios cientos de tokens de más (660 donde tocaban unos
+  250).
+- «Respiración celular» cuenta como otro aparato (por «celular»). Antes
+  quitaba la herramienta y obligaba a releer; ahora solo añade un aviso que
+  no viene al caso, y la respuesta salió bien.
+- En el octavo turno de la charla con documentos, a «¿aceptan pago con
+  tarjeta?» (que no viene en ellos) contestó que sí, con el código anterior y
+  con este. En la batería, en charla nueva, lo contesta bien.
+
+**Pruebas.** `tests\turno.ps1` (nueva, sin modelo): pasa el turno real con un
+modelo de mentira que sigue un guion y comprueba que la lista y la nota de
+sistema son idénticas entre preguntas y dentro de cada una, y que lo que no
+toca se niega sin ejecutarse (28 comprobaciones). `tests\probar.ps1`: las 9
+pasan. Sin repetir con el modelo: el negocio en inglés (los avisos nuevos en
+inglés no se han probado con él). El diálogo de `/comando agregar` no pasa
+por este código.
+
+---
+
 ## 2026-11-28 — Con más contexto en el servidor, viaja más texto
 
 **La petición.** Al revisar cómo se usa Gemma 4 E4B salió que su contexto

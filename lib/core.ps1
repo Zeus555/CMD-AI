@@ -238,6 +238,11 @@ function Invoke-AIChat {
     # descarga el modelo porque otro cliente pidio el otro), el flujo acaba
     # limpio y a medias: sin esta marca se daba por buena una respuesta cortada.
     $completo  = $false
+    # Por que termino (finish_reason: 'length' es una respuesta cortada por
+    # falta de sitio) y cuantos tokens lleva la charla con esta respuesta, si
+    # el servidor lo dice: llama-server en "timings", otros en "usage".
+    $fin       = ''
+    $usados    = 0
     $filtro    = if ($Provider.HideThink) { New-AIThinkFilter } else { $null }
     # Peticiones de herramienta. En streaming llegan a trozos: el primer
     # fragmento trae id y nombre, los siguientes solo pedazos de "arguments"
@@ -266,7 +271,9 @@ function Invoke-AIChat {
                 # Un evento de error en mitad del flujo no trae choices:
                 # indexar $null lanzaria 'Cannot index into a null array'.
                 $ch = @($ev.choices)[0]
-                if ($ch.finish_reason) { $completo = $true }
+                if ($ch.finish_reason) { $completo = $true; $fin = [string]$ch.finish_reason }
+                if ($ev.timings) { $usados = [int]$ev.timings.cache_n + [int]$ev.timings.prompt_n + [int]$ev.timings.predicted_n }
+                elseif ($ev.usage.total_tokens) { $usados = [int]$ev.usage.total_tokens }
 
                 foreach ($tc in @($ch.delta.tool_calls)) {
                     if (-not $tc) { continue }
@@ -300,6 +307,9 @@ function Invoke-AIChat {
             $all = $sr.ReadToEnd()
             $o   = $all | ConvertFrom-Json      # inmune a saltos de linea y sangrado
             $realModel = $o.model
+            $fin = [string]$o.choices[0].finish_reason
+            if ($o.timings) { $usados = [int]$o.timings.cache_n + [int]$o.timings.prompt_n + [int]$o.timings.predicted_n }
+            elseif ($o.usage.total_tokens) { $usados = [int]$o.usage.total_tokens }
             $i = 0
             foreach ($tc in @($o.choices[0].message.tool_calls)) {
                 if (-not $tc) { continue }
@@ -353,7 +363,26 @@ function Invoke-AIChat {
         Ok        = $true
         Error     = $null
         ToolCalls = $tools
+        Finish    = $fin
+        Tokens    = $usados
     }
+}
+
+function Get-AICorteCharla {
+    <#  Cuantos mensajes del principio de la charla (sin contar la instruccion
+        de sistema) dejar de mandar cuando ya no cabe en el contexto. Suelta
+        mas o menos la mitad de los turnos que aun viajan, y siempre corta
+        delante de un mensaje del usuario, para que la charla que queda
+        empiece por una pregunta. $Turno es la posicion del mensaje del
+        usuario de este turno: como mucho se suelta todo lo anterior a el.
+        Devuelve el mismo $Olvidados si no queda nada que soltar.
+        Se suelta la mitad de golpe y no un turno cada vez porque cada corte
+        cambia el principio de la peticion y obliga al servidor a releer lo
+        que queda: mejor una vez cada muchos turnos que en cada pregunta.  #>
+    param([array]$Mensajes, [int]$Olvidados, [int]$Turno)
+    $cand = @(for ($k = $Olvidados + 2; $k -le $Turno -and $k -lt $Mensajes.Count; $k++) { if ($Mensajes[$k].role -eq 'user') { $k } })
+    if (-not $cand.Count) { return $Olvidados }
+    return $cand[[int][Math]::Floor(($cand.Count - 1) / 2)] - 1
 }
 
 function Test-AIProvider {
