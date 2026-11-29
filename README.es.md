@@ -363,14 +363,31 @@ Los `.gguf` pueden ser otros: lo que tiene que coincidir con
   cada petición, campo `Extra`): Qwen3 razona por defecto y `AI` no muestra ese
   razonamiento, así que cada pregunta serían de 1 a 5 minutos en blanco
   (medido en el equipo del autor).
-- El contexto lo fija el servidor. Con 4.096 tokens caben entradas de hasta
-  unos 3.000; si aparece `HTTP 400` en una charla larga, usa `/new`.
+- El contexto lo fija el servidor, y una charla larga acaba por no caber.
+  Cuando pasa, `AI` deja de mandarle al modelo la mitad más antigua de la
+  charla y sigue; antes la pregunta fallaba con `HTTP 400`, y todas las
+  siguientes, hasta `/new`. Con el servidor local no espera al fallo: suelta
+  esa mitad en cuanto lo guardado pasa del 55 % del contexto, para que la
+  pregunta siguiente tenga sitio. Lo avisa cada vez. Lo soltado sigue en la
+  memoria del programa (`/save` guarda la charla entera); solo deja de
+  viajar. Y si una respuesta se corta por falta de sitio, lo dice en vez de
+  darla por completa.
 - Con más contexto viaja más texto. `AI` le pregunta al servidor local con
   qué contexto arrancó el modelo (`/v1/models`, sin despertarlo) y agranda
   en proporción los topes de lo que acompaña a la pregunta: con
   `ctx-size = 8192`, el doble de fragmentos de tus documentos y el doble de
   texto de cada página buscada. Nunca más del doble, y con 4.096 o si el
   servidor no lo dice (Ollama, los de internet) todo queda como estaba.
+- Las herramientas que se ofrecen al modelo son las mismas en toda la
+  charla: dependen de lo que tengas activado (`/web`, `/equipo`, comandos,
+  documentos), no de cada pregunta. El servidor local solo reaprovecha lo ya
+  leído mientras el principio de la petición no cambia, y Gemma 4 lleva las
+  herramientas al principio: cuando la lista cambiaba de una pregunta a
+  otra, se releía la charla entera. Lo que solo vale para una pregunta («los
+  datos ya van arriba», «eso es de otro aparato») va en un aviso al final de
+  ella, y si el modelo pide una herramienta que esa vez no toca, `AI` no la
+  ejecuta y se lo dice. En una charla de 8 preguntas con documentos, de
+  60,7 a 32,8 s (GTX 1650, 2026-11-29).
 - Otro puerto, otros nombres de modelo u otra orden de arranque:
   `$AI_LLAMA_URL`, el campo `Model` y `$AI_LLAMA_HINT` en `lib/providers.ps1`.
 - `AI -Check` lee `/v1/models` y, en los proveedores locales, comprueba además
@@ -398,7 +415,13 @@ ia > El precio del dólar hoy en Nicaragua es de 36.81 córdobas a la venta...
   xAI, Ollama y llama-server). Lo que no cambia con el tiempo («cuánto es 748
   por 6», «qué es un BOM») lo contesta solo y al instante; precios, tipo de
   cambio, clima, noticias o resultados piden la búsqueda. Como mucho dos
-  búsquedas por pregunta.
+  búsquedas por pregunta. La nota que se lo explica dice «solo cuando» y
+  nombra lo que ya sabe (cultura general, explicaciones, cuentas,
+  traducciones, consejos, redactar): con la redacción anterior Gemma 4 E4B
+  buscaba sin hacer falta en 24 de 80 preguntas («quién fue Rubén Darío»,
+  «qué es la fotosíntesis»), y cada búsqueda de más son varios segundos de
+  espera; con esta, en
+  ninguna, y sigue buscando cuando toca (48 de 48, 2026-11-29).
 - **Solo si hay salida**: antes de cada pregunta se intenta una conexión a
   `html.duckduckgo.com:443` con un plazo de 2 s (se recuerda 60 s si hay
   conexión y 15 s si no). Sin conexión la herramienta no se ofrece, el modelo
@@ -407,7 +430,11 @@ ia > El precio del dólar hoy en Nicaragua es de 36.81 córdobas a la venta...
 - **Qué lee**: los resultados de DuckDuckGo (gratis, sin clave) con su resumen
   y el texto de las dos primeras páginas que se dejen leer, recortado a
   1.800 caracteres por página para que quepa en los 4096 tokens del servidor
-  local (3.600 si el servidor tiene 8192). Nunca pide direcciones de
+  local (3.600 si el servidor tiene 8192). De una página que no cabe ni en
+  el doble de eso no viaja solo el principio: la mitad del sitio es para el
+  principio y la otra para los trozos que traen las palabras de la búsqueda,
+  con las líneas que les siguen (el dato suele ir debajo de la línea que lo
+  nombra). Nunca pide direcciones de
   la red de casa (127.0.0.1, 192.168.x.x...), aunque un resultado apunte ahí.
   Tras buscar, el modelo contesta con temperatura 0,2 para ceñirse a lo leído.
 - **Memoria**: se guarda la pregunta y la respuesta, no las páginas leídas.
@@ -693,7 +720,7 @@ entrada ahí.
     precio de btc».
   - `/comando ip-publica` lo ejecuta sin pasar por el modelo.
 - **La salida entra como dato**, rotulada con el servidor del que viene. Tras
-  ejecutar un comando guardado no se ofrecen más herramientas en ese turno,
+  ejecutar un comando guardado no se atienden más herramientas en ese turno,
   para que una respuesta de fuera no pueda encadenar otra acción.
 
 ### Límites
@@ -1129,7 +1156,7 @@ Después de un cambio, y antes de subirlo:
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\probar.ps1
 ```
 
-Sin modelo y sin internet tarda unos 30 segundos y pasa ocho pruebas:
+Sin modelo y sin internet tarda unos 30 segundos y pasa nueve pruebas:
 
 | Prueba | Qué mira |
 | --- | --- |
@@ -1140,6 +1167,7 @@ Sin modelo y sin internet tarda unos 30 segundos y pasa ocho pruebas:
 | `consultas.ps1` | Consultas web, con una página de ejemplo (`datos/consulta.html`): buscar rótulos, los bloques y el dato que falta, páginas JSON, el JSON que sale, lo que propone el modelo, guardar y cargar, y qué peticiones son de internet. |
 | `documentos.ps1` | Documentos de una ferretería inventada en todos los formatos, creados al vuelo en una carpeta temporal (en el repositorio no hay binarios). Mira cada lector (y PDFs de prueba de verdad: comprimidos, con objetos dentro de streams, tipos de letra recortados con ToUnicode, letras por su nombre, y los que no se leen: escaneado, protegido, sin tabla de letras y roto), los fragmentos, qué se relee y qué no, el índice guardado, 15 preguntas que tienen que encontrar su fragmento y 6 que no deben sacar documentos, las peticiones conversadas y el orden de las órdenes `/documentos`, y también olvidar. Con `-Crear <carpeta>` solo crea la ferretería, para probarla a mano. |
 | `negocio.ps1` | Un negocio inventado entero, la Panadería y Cafetería La Espiga: quiénes son, servicios y precios, empleados, horarios por sucursal, vacaciones y permisos, reglamento, procedimientos, quejas, pedidos, proveedores, seguridad alimentaria, inventario, y necesidades y metas. Va en trece formatos (el catálogo de pasteles es un PDF), con trampas: datos que no están, dos horarios, una factura escaneada en PDF y un temporal de Word. Sin modelo mira el procesamiento: qué se lee de cada fichero, que cada una de las 34 preguntas encuentre su documento y olvidar. Con `-Crear <carpeta>` solo crea los documentos. Con `-Idioma en`, lo mismo con un negocio en inglés (Linden Street Coffee House, una cafetería de Estados Unidos, en `negocio-en.ps1`) y el programa en inglés; `probar.ps1` no lo pasa solo. |
+| `turno.ps1` | Que las herramientas y la nota de sistema que se mandan al modelo son las mismas en toda la charla. Pasa el turno real de `bin/ai.ps1` con un modelo de mentira que sigue un guion: el atajo del equipo, otro aparato, tres bÃºsquedas pedidas, comandos guardados, documentos con y sin fragmentos, `/buscar`, y que lo que no toca se niega en vez de ejecutarse. También la charla que ya no cabe en el contexto: que se suelta la mitad más antigua y se repite la pregunta, que la memoria queda entera, y el aviso de la respuesta cortada. |
 | `dialogo.ps1 -SoloReconocer` | Reconocer cuándo una frase pide guardar un comando (`datos/peticiones.txt`) y leer lo que propone el modelo. |
 
 Opciones:

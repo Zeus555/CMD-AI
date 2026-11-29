@@ -462,9 +462,13 @@ if (-not $Model -and $conf.model) {
 }
 if (-not $Model) { $Model = $prov.Model }
 
-# La memoria vive aqui: se acumulan los turnos y se mandan enteros.
+# La memoria vive aqui: se acumulan los turnos y se mandan enteros, salvo
+# los $script:Olvidados mas antiguos cuando la charla ya no cabe en el
+# contexto del modelo (ver Invoke-AITurn). Siguen en la memoria, y /save los
+# guarda; solo dejan de viajar.
 $messages = New-Object System.Collections.ArrayList
 [void]$messages.Add(@{ role = 'system'; content = $System })
+$script:Olvidados = 0
 
 function Write-AINote {
     <#  Avisos de la busqueda ("buscando: ...", las fuentes). En el modo
@@ -507,9 +511,15 @@ function Get-AITurnMessages {
         Va en el mensaje y no como herramienta para que sirva igual con los
         modelos que no saben pedirlas.
         Con -Documentos (de que tratan los documentos del usuario), el aviso
-        de que los tiene; con -OfreceDocumentos, ademas la herramienta.  #>
+        de que los tiene; con -OfreceDocumentos, ademas la herramienta.
+        Con -Aviso, lo que solo vale para esta pregunta ("ya van los datos:
+        no pidas la herramienta"): va detras del reloj, por lo mismo que el.
+        La instruccion de sistema y las herramientas son las mismas en toda
+        la charla (ver Invoke-AITurn).
+        Los $script:Olvidados mensajes mas antiguos no viajan: la charla ya
+        no cabia en el contexto del modelo.  #>
     param([bool]$Ofrece, [bool]$Red, [bool]$OfreceEquipo, [string]$Anexo, [int]$Indice = -1, [bool]$SinHerramientas, [bool]$OfreceComandos,
-          [string]$Documentos, [bool]$OfreceDocumentos)
+          [string]$Documentos, [bool]$OfreceDocumentos, [string]$Aviso)
     $arr  = $messages.ToArray()
     $nota = ''
     if ($OfreceEquipo) {
@@ -527,7 +537,12 @@ function Get-AITurnMessages {
         if ($OfreceDocumentos) { $nota += (L ' Si te pregunta por esos temas y el mensaje no trae fragmentos, usa la herramienta consultar_documentos antes de contestar, sin preguntarle si quiere que la uses.' ' If they ask about those topics and the message brings no passages, use the tool consultar_documentos before answering, without asking them whether they want you to use it.') }
     }
     if ($Ofrece) {
-        $nota += (L ' Tienes la herramienta buscar_web para buscar en internet. Usala cuando la pregunta necesite datos actuales o que no conoces con seguridad. Cuando la uses, contesta con lo que digan los resultados y no inventes lo que no digan.' ' You have the tool buscar_web to search the internet. Use it when the question needs current data or data you do not know for sure. When you use it, answer with what the results say and do not make up what they do not say.')
+        # "Solo cuando" y la frase de lo que ya sabe hacen falta. Con "usala
+        # cuando la pregunta necesite datos actuales o que no conoces con
+        # seguridad", Gemma 4 E4B buscaba sin necesidad en 12 de 40 preguntas
+        # (quien fue Ruben Dario, que es la inflacion, una receta); con esta
+        # redaccion, en 0 de 40, y sigue buscando lo que si lo pide (24 de 24).
+        $nota += (L ' Tienes la herramienta buscar_web para buscar en internet. Usala solo cuando la pregunta necesite datos actuales (precios, clima, noticias, resultados, horarios) o un dato concreto que no conoces con seguridad. Lo que ya sabes (cultura general, explicaciones, cuentas, traducciones, consejos, redactar) contestalo directamente, sin buscar. Cuando la uses, contesta con lo que digan los resultados y no inventes lo que no digan.' ' You have the tool buscar_web to search the internet. Use it only when the question needs current data (prices, weather, news, results, opening hours) or a specific fact you do not know for sure. What you already know (general knowledge, explanations, arithmetic, translations, advice, writing) answer directly, without searching. When you use it, answer with what the results say and do not make up what they do not say.')
     }
     elseif ($script:Web -and -not $Red) {
         $nota += (L ' Este equipo no tiene conexion a internet ahora mismo: no puedes buscar. Si te piden datos actuales, dilo y contesta con lo que sepas avisando de que puede estar desactualizado.' ' This computer has no internet connection right now: you cannot search. If you are asked for current data, say so and answer with what you know, warning that it may be out of date.')
@@ -555,9 +570,12 @@ function Get-AITurnMessages {
             # en vez de volver a leerlos.
             $reloj += (L ' Las horas, precios y demas datos que aparecen en respuestas anteriores de esta conversacion eran de aquel momento y pueden haber cambiado: si te los vuelven a pedir, no los copies; usa la hora de esta nota o vuelve a pedir la herramienta.' ' The times, prices and other data in earlier answers of this conversation were from that moment and may have changed: if you are asked for them again, do not copy them; use the time in this note or call the tool again.')
         }
+        if ($Aviso) { $reloj += ' ' + $Aviso }
         $extra = @(@($Anexo, $reloj) | Where-Object { $_ }) -join "`n`n"
         $resto[$Indice - 1] = @{ role = 'user'; content = ([string]$arr[$Indice].content + "`n`n" + $extra) }
     }
+    $fuera = [Math]::Min([int]$script:Olvidados, $Indice - 1)
+    if ($fuera -gt 0) { $resto = @($resto | Select-Object -Skip $fuera) }
     return @($sys) + $resto
 }
 
@@ -582,17 +600,30 @@ function Invoke-AITurn {
     # Sin herramientas: el servidor las rechazo en esta sesion, o el modelo
     # no sabe pedirlas (Tools = $false en providers.ps1).
     $sinHerr = [bool]$script:SinHerramientas[$prov.Id] -or ($prov.Tools -eq $false)
+    # LO QUE SE OFRECE DEPENDE DE LOS AJUSTES, NO DE LA PREGUNTA NI DE LA
+    # VUELTA. La plantilla de Gemma 4 escribe las herramientas (y la nota de
+    # sistema que las presenta) antes de la conversacion: cada vez que la
+    # lista cambiaba, el servidor local releia la charla entera en vez de
+    # solo la pregunta nueva. Lo que antes se resolvia quitando una
+    # herramienta (ya van los datos, la pregunta es de otro aparato, se llego
+    # al tope del turno) ahora se resuelve sin tocar la lista: un aviso al
+    # final de la pregunta ($avisos) y, si el modelo la pide igual, una
+    # negativa en vez del resultado ($no, mas abajo).
     $ofrece  = $script:Web -and $red -and -not $sinHerr
     # Los datos del equipo se ofrecen haya o no internet: no salen a ningun
-    # sitio. Salvo si la pregunta es sobre otro aparato (ver $AI_EQUIPO_AJENO).
-    $ofreceEq = $script:Equipo -and -not $sinHerr -and -not (Test-AIEquipoAjeno $UserText)
+    # sitio. Si la pregunta es sobre otro aparato no se leen (ver
+    # $AI_EQUIPO_AJENO).
+    $ofreceEq = $script:Equipo -and -not $sinHerr
+    $ajeno = $ofreceEq -and (Test-AIEquipoAjeno $UserText)
     # Los comandos guardados, si hay alguno. El modelo los pide por su nombre.
     $ofreceCmd = $script:ComandosOn -and $script:Comandos.Count -gt 0 -and -not $sinHerr
     $corridas = 0      # comandos guardados ejecutados en este turno
-    # Tras la salida de un comando guardado no se ofrecen mas herramientas en
-    # el turno: esa salida puede venir de fuera (un servidor de internet, el
-    # nombre de una red wifi cercana) y no debe poder encadenar otra accion.
+    # Tras la salida de un comando guardado no se atienden mas herramientas
+    # en el turno: esa salida puede venir de fuera (un servidor de internet,
+    # el nombre de una red wifi cercana) y no debe poder encadenar otra accion.
     $cerrado = $false
+    $negadas = 0       # herramientas pedidas y no atendidas en este turno
+    $avisos  = @()     # lo que se le dice al modelo solo para esta pregunta
     $fuentes = @()
     $buscas  = 0
     $lecturas = 0      # lecturas del equipo en este turno (la del atajo cuenta)
@@ -611,11 +642,14 @@ function Invoke-AITurn {
             $avisoEnFila = $false
             $anexo = (Get-AIEquipoText $pre -ParaModelo).Text
             $lecturas = 1
-            # Ya esta leido: en este turno no se ofrece ademas la herramienta.
-            # Ofrecida, Gemma 4 E4B la pedia a veces igual y el turno
-            # costaba el doble para leer lo mismo.
-            $ofreceEq = $false
+            # Ya esta leido: que no pida ademas la herramienta. Sin el aviso,
+            # Gemma 4 E4B la pedia a veces igual y el turno costaba el doble
+            # para leer lo mismo.
+            if ($ofreceEq) { $avisos += (L 'Los datos de este equipo que pide la pregunta ya van arriba, leidos ahora: contesta con ellos sin pedir datos_equipo.' 'The data of this computer that the question asks for is already above, just read: answer with it without calling datos_equipo.') }
         }
+    }
+    if ($ajeno) {
+        $avisos += (L 'La pregunta nombra otro aparato, no este equipo: datos_equipo no sirve para ella. Contestala como cualquier otra pregunta.' 'The question names another device, not this computer: datos_equipo is of no use for it. Answer it like any other question.')
     }
     # El mismo atajo para los comandos guardados: si la pregunta lleva escrito
     # el nombre de uno ("ip publica" para ip-publica), se ejecuta ya. Hasta
@@ -630,6 +664,7 @@ function Invoke-AITurn {
         if ($cgs.Count) {
             $corridas = $cgs.Count
             $cerrado = $true
+            if (-not $sinHerr) { $avisos += (L 'La salida del comando guardado ya va arriba: contesta con ella. En este turno no se atienden herramientas.' 'The output of the saved command is already above: answer with it. No tools are served in this turn.') }
         }
     }
 
@@ -639,7 +674,7 @@ function Invoke-AITurn {
     # consultar_documentos. A un proveedor de internet no se le mandan sin
     # permiso: se dice una vez por sesion.
     $docs = $null; $docTema = ''; $docFuentes = @(); $docLeidos = 0; $ofreceDoc = $false
-    if ($script:DocsOn -and $script:DocCarpetas.Count -and -not $ForceQuery) {
+    if ($script:DocsOn -and $script:DocCarpetas.Count) {
         if ((Test-AIDocLocal $prov) -or $script:DocsNube) {
             $fila = @{ v = $avisoEnFila }
             $docs = Get-AIDocsEstado { param($t) Write-AINote $t $PrefixWidth -Reprefix:$fila.v; $fila.v = $false }
@@ -650,8 +685,14 @@ function Invoke-AITurn {
             $avisoEnFila = $false
         }
     }
-    if ($docs -and $docs.Indice.N -and -not (Test-AIDocReloj $UserText)) {
+    if ($docs -and $docs.Indice.N) {
+        # El aviso de que hay documentos y su herramienta van en todas las
+        # preguntas, tambien en las que no los tocan (la hora, /buscar): lo
+        # que cambia de una a otra es si viajan fragmentos.
         $docTema = Get-AIDocTema $script:DocCarpetas
+        $ofreceDoc = -not $sinHerr
+    }
+    if ($docTema -and -not $ForceQuery -and -not (Test-AIDocReloj $UserText)) {
         $previa = ''
         for ($k = $base - 2; $k -ge 1; $k--) { if ($messages[$k].role -eq 'user') { $previa = [string]$messages[$k].content; break } }
         $hall = Find-AIDocTrozos $docs.Indice $UserText $previa -Holgura (Get-AIHolgura $prov $Model)
@@ -663,10 +704,9 @@ function Invoke-AITurn {
             Write-AINote (L "consultando tus documentos: $que" "checking your documents: $que") $PrefixWidth -Reprefix:$avisoEnFila
             $avisoEnFila = $false
             $anexo = (@($anexo) + $partes | Where-Object { $_ }) -join "`n`n"
+            # Ya van: si el modelo pide ademas la herramienta, no se atiende.
             $docLeidos = 1
         }
-        # Ya van los fragmentos: en este turno no se ofrece ademas la herramienta.
-        $ofreceDoc = $docLeidos -eq 0 -and -not $sinHerr
     }
     $docConsultas = 0
 
@@ -691,10 +731,14 @@ function Invoke-AITurn {
     }
 
     while ($true) {
-        $daWeb = $ofrece -and $buscas -lt 2 -and $rondas -lt 4 -and -not $cerrado
-        $daEq  = $ofreceEq -and $lecturas -lt 2 -and $rondas -lt 4 -and -not $cerrado
-        $daCmd = $ofreceCmd -and $corridas -lt 2 -and $rondas -lt 4 -and -not $cerrado
-        $daDoc = $ofreceDoc -and $docConsultas -lt 1 -and $rondas -lt 4 -and -not $cerrado
+        # Van todas o ninguna. Ninguna solo para acabar: tras cuatro vueltas
+        # con herramienta, o dos peticiones no atendidas, la ultima vuelta va
+        # sin ellas y el modelo tiene que contestar (esa si relee la charla).
+        $abierto = $rondas -lt 4 -and $negadas -lt 2
+        $daWeb = $ofrece -and $abierto
+        $daEq  = $ofreceEq -and $abierto
+        $daCmd = $ofreceCmd -and $abierto
+        $daDoc = $ofreceDoc -and $abierto
         $herr  = @()
         if ($daWeb) { $herr += (Get-AIWebTool) }
         if ($daEq)  { $herr += (Get-AIEquipoTool) }
@@ -710,26 +754,34 @@ function Invoke-AITurn {
         # al comprobar: hay paginas que fechan en UTC, y en Nicaragua desde
         # las 18:00 ya dicen "manana".)
         $tempo = if (($buscas + $lecturas + $corridas + $docLeidos + $docConsultas) -gt 0) { [Math]::Min($Temp, 0.2) } else { $Temp }
-        $turno = Get-AITurnMessages $daWeb $red $daEq $anexo ($base - 1) $sinHerr $daCmd -Documentos $docTema -OfreceDocumentos $daDoc
+        $turno = Get-AITurnMessages $daWeb $red $daEq $anexo ($base - 1) $sinHerr $daCmd -Documentos $docTema -OfreceDocumentos $daDoc -Aviso ($avisos -join ' ')
         $res = Invoke-AIChat -Provider $prov -Messages $turno `
                              -Model $Model -Temperature $tempo `
                              -OnToken $cb -NoStream:$NoStream -Tools $herr
 
         # La peticion no cabe en el contexto del servidor (llama-server:
         # "exceeds the available context size"). Pasaba con dos busquedas en
-        # un turno. Se recortan a la mitad los resultados leidos en este turno
-        # y se repite, como mucho dos veces. Antes caia en el caso de abajo y
-        # la busqueda quedaba apagada el resto de la sesion.
+        # un turno: se recortan a la mitad los resultados leidos en este
+        # turno y se repite, como mucho dos veces (sin esto caia en el caso de
+        # abajo y la busqueda quedaba apagada el resto de la sesion). Y pasaba
+        # con una charla larga: la pregunta fallaba, y todas las siguientes,
+        # hasta /new. Ahora se suelta la mitad mas antigua de la charla y se
+        # repite, mientras quede algo que soltar.
         $sinSitio = (-not $res.Ok) -and (-not $res.Text) -and ($res.Error -match 'context (?:size|length|window)|exceeds the available context|maximum context|too many tokens')
-        if ($sinSitio -and $recortes -lt 2) {
-            $recortes++
-            for ($k = $base; $k -lt $messages.Count; $k++) {
-                $m = $messages[$k]
-                if ($m.role -eq 'tool' -and ([string]$m.content).Length -gt 600) {
-                    $m.content = ([string]$m.content).Substring(0, [int](([string]$m.content).Length / 2)) + ' [...]'
-                }
+        if ($sinSitio) {
+            $largos = @(for ($k = $base; $k -lt $messages.Count; $k++) { if ($messages[$k].role -eq 'tool' -and ([string]$messages[$k].content).Length -gt 600) { $messages[$k] } })
+            if ($largos.Count -and $recortes -lt 2) {
+                $recortes++
+                foreach ($m in $largos) { $m.content = ([string]$m.content).Substring(0, [int](([string]$m.content).Length / 2)) + ' [...]' }
+                continue
             }
-            continue
+            $corte = Get-AICorteCharla $messages.ToArray() ([int]$script:Olvidados) ($base - 1)
+            if ($corte -gt [int]$script:Olvidados) {
+                $script:Olvidados = $corte
+                Write-AINote (L 'la charla ya no cabe en el contexto del modelo: dejo de mandarle lo más antiguo (/new empieza de cero)' 'the conversation no longer fits in the model''s context: I stop sending it the oldest part (/new starts over)') $PrefixWidth -Reprefix:$avisoEnFila
+                $avisoEnFila = $false
+                continue
+            }
         }
 
         # Un proveedor (o un servidor viejo) que no acepta "tools" contesta
@@ -761,7 +813,38 @@ function Invoke-AITurn {
                 @{ id = $_.Id; type = 'function'; function = @{ name = $_.Name; arguments = $_.Arguments } } }) })
             $rondas++
             foreach ($tc in $tcs) {
-                if ($tc.Name -eq 'comando_guardado' -and $daCmd) {
+                # Pedir no es conseguir: la herramienta esta en la lista toda
+                # la charla, y aqui se decide si esta vez se atiende. $no es
+                # lo que se le contesta al modelo cuando no.
+                $noHay = (L "La herramienta '$($tc.Name)' no esta disponible." "The tool '$($tc.Name)' is not available.")
+                $no = ''
+                if ($cerrado) {
+                    $no = (L 'En este turno ya no se atienden mas herramientas. Contesta con lo que tienes delante.' 'No more tools are served in this turn. Answer with what you have in front of you.')
+                }
+                elseif ($tc.Name -eq 'buscar_web') {
+                    if (-not $daWeb) { $no = (L 'Ahora no se puede buscar en internet. Dilo y contesta con lo que sepas.' 'The internet cannot be searched right now. Say so and answer with what you know.') }
+                    elseif ($buscas -ge 2) { $no = (L 'Ya se hicieron las dos busquedas de este turno. Contesta con los resultados que tienes; lo que no digan, di que no lo encontraste.' 'The two searches of this turn are already done. Answer with the results you have; what they do not say, say you did not find it.') }
+                }
+                elseif ($tc.Name -eq 'datos_equipo') {
+                    if (-not $daEq) { $no = $noHay }
+                    elseif ($ajeno) { $no = (L 'datos_equipo solo lee el equipo del usuario, y la pregunta es sobre otro aparato: no se ha leido nada. Contesta con lo que sepas o con otra herramienta.' 'datos_equipo only reads the user''s computer, and the question is about another device: nothing was read. Answer with what you know or with another tool.') }
+                    elseif ($lecturas -ge 2) { $no = (L 'Los datos de este equipo ya se leyeron en este turno. Contesta con ellos.' 'The data of this computer was already read in this turn. Answer with it.') }
+                }
+                elseif ($tc.Name -eq 'comando_guardado') {
+                    if (-not $daCmd) { $no = $noHay }
+                    elseif ($corridas -ge 2) { $no = (L 'Ya se ejecutaron los dos comandos guardados de este turno. Contesta con sus salidas.' 'The two saved commands of this turn already ran. Answer with their outputs.') }
+                }
+                elseif ($tc.Name -eq 'consultar_documentos') {
+                    if (-not $daDoc) { $no = $noHay }
+                    elseif ($docLeidos -gt 0 -or $docConsultas -ge 1) { $no = (L 'Lo que hay en los documentos del usuario sobre esta pregunta ya lo tienes delante, leido ahora. Contesta con eso; si no trae el dato, di que no viene en los documentos y no lo inventes.' 'What the user''s documents hold about this question is already in front of you, just read. Answer with that; if it does not have the fact, say it is not in the documents and do not make it up.') }
+                }
+                else { $no = $noHay }
+
+                if ($no) {
+                    $negadas++
+                    $txt = $no
+                }
+                elseif ($tc.Name -eq 'comando_guardado') {
                     $corridas++
                     # Del modelo solo vale un NOMBRE de la lista: nunca texto que ejecutar.
                     $cg = Find-AIComandoPedido $tc.Arguments $script:Comandos
@@ -777,14 +860,14 @@ function Invoke-AITurn {
                         $cerrado = $true
                     }
                 }
-                elseif ($tc.Name -eq 'datos_equipo' -and $daEq) {
+                elseif ($tc.Name -eq 'datos_equipo') {
                     $lecturas++
                     $grupos = ConvertTo-AIEquipoGroups $tc.Arguments
                     Write-AINote (L "leyendo de este equipo: $($grupos -join ', ')" "reading from this computer: $(Format-AIEquipoGrupos $grupos)") $PrefixWidth -Reprefix:$avisoEnFila
                     $avisoEnFila = $false
                     $txt = (Get-AIEquipoText $grupos -ParaModelo).Text
                 }
-                elseif ($tc.Name -eq 'consultar_documentos' -and $daDoc) {
+                elseif ($tc.Name -eq 'consultar_documentos') {
                     # Lo pidio el modelo: van los mejores fragmentos aunque el
                     # atajo no los diera por relevantes; el anexo ya dice que
                     # si no traen el dato, no se invente.
@@ -802,10 +885,7 @@ function Invoke-AITurn {
                         $txt = (L "En los documentos del usuario no hay nada sobre «$q». Si la pregunta es sobre ellos, di que no viene en los documentos; no lo inventes." "There is nothing about `"$q`" in the user's documents. If the question is about them, say it's not in the documents; do not make it up.")
                     }
                 }
-                elseif ($tc.Name -ne 'buscar_web' -or -not $daWeb) {
-                    $txt = if ($tc.Name -eq 'buscar_web') { (L 'Ahora no se puede buscar en internet. Dilo y contesta con lo que sepas.' 'The internet cannot be searched right now. Say so and answer with what you know.') }
-                           else { (L "La herramienta '$($tc.Name)' no esta disponible." "The tool '$($tc.Name)' is not available.") }
-                } else {
+                else {
                     $buscas++
                     $q = ''
                     try { $q = [string]($tc.Arguments | ConvertFrom-Json).consulta } catch { }
@@ -841,10 +921,33 @@ function Invoke-AITurn {
         break
     }
 
+    # Lo que viajo en este turno y no se guarda (lo leido del equipo o de los
+    # documentos, las paginas buscadas): hace falta para saber cuanto ocupa
+    # la charla que si se queda.
+    $transito = $anexo.Length
+    for ($k = $base; $k -lt $messages.Count; $k++) { $transito += ([string]$messages[$k].content).Length }
     # La memoria guarda la pregunta y la respuesta, no las paginas leidas: con
     # 4096 tokens de contexto en el servidor local, dos busquedas lo llenarian.
     while ($messages.Count -gt $base) { $messages.RemoveAt($messages.Count - 1) }
     [void]$messages.Add(@{ role = 'assistant'; content = $res.Text })
+    # Una respuesta cortada por falta de sitio se daba por completa.
+    if ($res.Finish -eq 'length') {
+        Write-AINote (L '   la respuesta se cortó: se acabó el sitio para escribir. Pide «continúa» o hazla más corta.' '   the answer was cut off: it ran out of room to write. Ask it to "continue" or make it shorter.') $PrefixWidth
+    }
+    # La charla va llenando el contexto. Si lo que queda guardado pasa del
+    # 55 %, se suelta ya la mitad mas antigua: la pregunta siguiente necesita
+    # sitio para lo que la acompana (fragmentos, paginas) y para la
+    # respuesta, y es mejor soltar ahora que cortar una respuesta a medias.
+    # Solo si el servidor dice cuanto lleva y cuanto cabe (el local). Lo que
+    # viajo sin guardarse se descuenta a 4 caracteres por token, por lo bajo.
+    $ctx = if ($res.Tokens -gt 0) { Get-AIContexto $prov $Model } else { 0 }
+    if ($ctx -gt 0 -and ($res.Finish -eq 'length' -or ($res.Tokens - [int]($transito / 4)) -gt 0.55 * $ctx)) {
+        $corte = Get-AICorteCharla $messages.ToArray() ([int]$script:Olvidados) $messages.Count
+        if ($corte -gt [int]$script:Olvidados) {
+            $script:Olvidados = $corte
+            Write-AINote (L '   la charla va llenando el contexto del modelo: desde la próxima pregunta no le mando lo más antiguo (/new empieza de cero)' '   the conversation is filling the model''s context: from the next question on I do not send it the oldest part (/new starts over)') $PrefixWidth
+        }
+    }
     $vistas = @($fuentes | Where-Object { $_ } | Select-Object -Unique -First 3)
     if ($vistas.Count) { Write-AINote ((L '   fuentes: ' '   sources: ') + ($vistas -join '  ')) $PrefixWidth }
     $vistas = @($docFuentes | Where-Object { $_ } | Select-Object -Unique -First 4)
@@ -1766,6 +1869,7 @@ while ($true) {
     elseif ($line -match '^/new$') {
         $messages.Clear()
         [void]$messages.Add(@{ role = 'system'; content = $System })
+        $script:Olvidados = 0
         Write-Host "$($c.Dim)$(L 'memoria vaciada' 'memory cleared')$($c.Off)"
     }
     elseif ($line -match '^/model\s+(\S+)$') {

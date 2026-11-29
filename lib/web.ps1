@@ -177,6 +177,104 @@ function ConvertTo-AIPlainText {
 }
 
 # ---------------------------------------------------------------------------
+#  Que parte de una pagina se manda. Antes, el principio: lo primero que
+#  cabia. Pero el dato suele estar mas abajo (la tabla de precios, el parrafo
+#  que contesta), y el principio es a menudo el titular y la entradilla que
+#  el resumen del buscador ya trae. Ahora viaja un poco del principio (para
+#  saber que pagina es) y, sobre todo, los trozos que traen las palabras de
+#  la busqueda, cada uno con las lineas que le siguen: el dato va muchas
+#  veces debajo de la linea que lo nombra ("Precio del dolar hoy" y, en la
+#  siguiente, la cifra). Si ninguna linea trae esas palabras, el principio,
+#  como antes.
+# ---------------------------------------------------------------------------
+$AI_WEB_VACIAS = @('que', 'los', 'las', 'del', 'por', 'con', 'una', 'uno', 'unos', 'unas', 'para', 'como', 'cual', 'cuales', 'cuanto', 'cuanta',
+                   'cuantos', 'cuantas', 'donde', 'cuando', 'quien', 'esta', 'este', 'son', 'sus', 'mas', 'the', 'and', 'for', 'what', 'which',
+                   'who', 'how', 'much', 'many', 'when', 'where', 'are', 'was', 'does', 'did', 'with', 'from', 'that', 'this')
+
+function Select-AIWebPasajes {
+    param([string]$Texto, [string]$Consulta, [int]$Max, [double]$Cabeza = 0.5)
+    if ($Texto.Length -le $Max) { return $Texto }
+    # Si el principio ya es mas de media pagina, se manda el principio: hay
+    # poco que ganar eligiendo y algo que perder.
+    if ($Texto.Length -le 2 * $Max) { return $Texto.Substring(0, $Max) + ' [...]' }
+    $plano = { param([string]$t) $t.ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '' }
+    # Las palabras de la busqueda, sin las vacias y sin la "s" del plural
+    # ("precios" encuentra "precio" y al reves: se busca por el principio).
+    $terminos = @((& $plano $Consulta) -split '[^a-z0-9]+' | Where-Object { $_.Length -ge 3 -and $AI_WEB_VACIAS -notcontains $_ } |
+                  ForEach-Object { if ($_.Length -gt 4) { $_ -replace '(?:es|s)$', '' } else { $_ } } | Select-Object -Unique)
+    if (-not $terminos.Count) { return $Texto.Substring(0, $Max) + ' [...]' }
+
+    # La pagina en trozos: sus lineas, y las muy largas partidas por frases.
+    # Con una pagina enorme solo se mira el principio: el tiempo tambien cuenta.
+    if ($Texto.Length -gt 150000) { $Texto = $Texto.Substring(0, 150000) }
+    $u = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($l in ($Texto -split "`n")) {
+        $l = $l.Trim()
+        while ($l.Length -gt 450) {
+            $c = $l.LastIndexOf('. ', 400, [StringComparison]::Ordinal)
+            if ($c -lt 150) { $c = $l.LastIndexOf(' ', 400, [StringComparison]::Ordinal) }
+            if ($c -lt 150) { $c = 399 }
+            $u.Add($l.Substring(0, $c + 1).Trim())
+            $l = $l.Substring($c + 1).Trim()
+        }
+        if ($l) { $u.Add($l) }
+    }
+    $n = $u.Count
+
+    # Que palabras trae cada trozo. Una palabra que sale en casi todos pesa
+    # poco; la que sale en unos pocos es la que senala donde esta el dato.
+    $rx = @($terminos | ForEach-Object { New-Object regex ('(?<![a-z0-9])' + [regex]::Escape($_)) })
+    $trae = New-Object 'object[]' $n
+    $df = New-Object 'int[]' $terminos.Count
+    for ($i = 0; $i -lt $n; $i++) {
+        $p = & $plano $u[$i]
+        $h = @(for ($j = 0; $j -lt $rx.Count; $j++) { if ($rx[$j].IsMatch($p)) { $j } })
+        $trae[$i] = $h
+        foreach ($j in $h) { $df[$j]++ }
+    }
+    $peso = @(for ($j = 0; $j -lt $df.Count; $j++) { if ($df[$j]) { [Math]::Log(1 + $n / $df[$j]) } else { 0.0 } })
+
+    # Cada ventana (un trozo y los dos siguientes) vale lo que pesan las
+    # palabras distintas que trae entre los tres.
+    $ventanas = @(for ($i = 0; $i -lt $n; $i++) {
+        $vistos = @{}
+        for ($k = $i; $k -lt [Math]::Min($n, $i + 3); $k++) { foreach ($j in $trae[$k]) { $vistos[$j] = $true } }
+        # Solo cuentan las que empiezan en un trozo que trae alguna palabra.
+        if (@($trae[$i]).Count) {
+            $s = 0.0; foreach ($j in $vistos.Keys) { $s += $peso[$j] }
+            [pscustomobject]@{ I = $i; S = $s }
+        }
+    })
+    if (-not $ventanas.Count) { return $Texto.Substring(0, $Max) + ' [...]' }
+
+    $va = New-Object 'bool[]' $n
+    $usado = 0
+    # El principio: hasta la quinta parte del sitio.
+    for ($i = 0; $i -lt $n -and $usado + $u[$i].Length -le [Math]::Max(200, [int]($Max * $Cabeza)); $i++) { $va[$i] = $true; $usado += $u[$i].Length + 1 }
+    $lleno = $false
+    foreach ($v in ($ventanas | Sort-Object @{ Expression = 'S'; Descending = $true }, @{ Expression = 'I'; Descending = $false })) {
+        for ($k = $v.I; $k -lt [Math]::Min($n, $v.I + 3); $k++) {
+            if ($va[$k]) { continue }
+            if ($usado + $u[$k].Length -gt $Max) { $lleno = $true; break }
+            $va[$k] = $true; $usado += $u[$k].Length + 1
+        }
+        if ($lleno) { break }
+    }
+
+    # En el orden de la pagina, con [...] donde se salta algo.
+    $sb = New-Object System.Text.StringBuilder
+    $ult = -1
+    for ($i = 0; $i -lt $n; $i++) {
+        if (-not $va[$i]) { continue }
+        if ($i -ne $ult + 1) { [void]$sb.AppendLine('[...]') }
+        [void]$sb.AppendLine($u[$i])
+        $ult = $i
+    }
+    if ($ult -lt $n - 1) { [void]$sb.Append('[...]') }
+    return $sb.ToString().Trim()
+}
+
+# ---------------------------------------------------------------------------
 #  Buscar: la version HTML de DuckDuckGo, la misma que usa Gemma Portable.
 #  Devuelve @{ Estado = ok|vacio|bloqueado|fallo; Motivo; Items }.
 # ---------------------------------------------------------------------------
@@ -259,7 +357,7 @@ function Invoke-AIWebSearch {
         try {
             $t = ConvertTo-AIPlainText (Get-AIWebPage $it.Url 8)
             if ($t.Length -lt 200) { continue }
-            if ($t.Length -gt $CharsPerPage) { $t = $t.Substring(0, $CharsPerPage) + ' [...]' }
+            $t = Select-AIWebPasajes $t $Query $CharsPerPage
             $leidas += [pscustomobject]@{ Url = $it.Url; Text = $t }
         } catch { continue }
     }

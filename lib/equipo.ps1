@@ -465,10 +465,14 @@ $AI_EQUIPO_TEMA = [ordered]@{
 # "dame un resumen de esta laptop": el equipo entero menos la red y la bateria.
 $AI_EQUIPO_RESUMEN = "\b(?:resumen|especificaciones|caracteristicas|specs|datos|informacion|hardware|componentes)\b.{0,30}\b$AI_EQUIPO_APARATO\b|\bque (?:tiene|trae) (?:(?:mi|esta|este) )?$AI_EQUIPO_APARATO\b|\b(?:summary|specs|specifications|features|details|data|info|information|hardware|components)\b.{0,30}\b$AI_EQUIPO_APARATO\b|\bwhat (?:does|do) (?:my |this |the )?$AI_EQUIPO_APARATO have\b|\bwhat(?:\x27s| is) in (?:my |this )?$AI_EQUIPO_APARATO\b"
 
-# Otro aparato. Con uno de estos en el mensaje no se lee nada NI se ofrece la
-# herramienta en ese turno: medido el 2026-11-15, con la herramienta a la
-# vista Gemma 4 E4B contestaba "no puedo saber la bateria de un iPhone 15"
-# (3 de 3) en vez de buscarlo en internet, que es lo que hace sin ella (3 de 3).
+# Otro aparato. Con uno de estos en el mensaje no se lee nada, ni por el
+# atajo ni aunque el modelo pida la herramienta, y se le avisa al final de la
+# pregunta de que datos_equipo no sirve para ella. Medido el 2026-11-15: con
+# la herramienta a la vista y sin aviso, Gemma 4 E4B contestaba "no puedo
+# saber la bateria de un iPhone 15" (3 de 3) en vez de buscarlo en internet.
+# La herramienta ya no se quita de la lista (cambiarla obliga al servidor a
+# releer la charla, ver Invoke-AITurn); con el aviso busca igual (12 de 12
+# el 2026-11-29).
 $AI_EQUIPO_AJENO = '\b(?:iphone|ipad|android|samsung|galaxy|xiaomi|redmi|huawei|motorola|pixel|celular|telefono|movil|tablet|tableta|consola|playstation|ps[45]|xbox|switch|televisor|tele|tv|smart ?tv|reloj|smartwatch|audifonos|auriculares|carro|coche|auto|moto|servidor|impresora|camara|dron|kindle|macbook|mac|imac|chromebook|phones?|cellphone|cell phone|mobile|smartphone|console|television|apple watch|headphones|earbuds|airpods|car|motorcycle|printer|camera|drone)\b'
 
 # La marca de que se habla de ESTE equipo: primera persona, o el equipo

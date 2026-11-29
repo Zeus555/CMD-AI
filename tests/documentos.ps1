@@ -542,6 +542,21 @@ Ver 'holgura: a un proveedor de internet no se le pregunta, 1' ((Get-AIHolgura @
 $wp = (Get-Command Invoke-AIWebSearch).Parameters
 Ver 'la busqueda y los documentos aceptan la holgura' ($wp.ContainsKey('Holgura') -and (Get-Command Find-AIDocTrozos).Parameters.ContainsKey('Holgura'))
 
+# Que parte de una pagina buscada se manda (Select-AIWebPasajes, de web.ps1).
+$relleno = @(1..40 | ForEach-Object { "Linea $_ de relleno sobre la historia de la ferreteria y sus sucursales." })
+$pagina = (@('Materiales de construccion en Nicaragua') + $relleno + @('Precio del saco de cemento hoy', 'C$ 345 por saco de 42,5 kg en Managua') + $relleno) -join "`n"
+$corta = 'Una pagina corta que cabe entera.'
+Ver 'pasajes: lo que cabe entero no se toca' ((Select-AIWebPasajes $corta 'precio cemento' 600) -eq $corta)
+$media = $pagina.Substring(0, 1000)
+Ver 'pasajes: si el principio es mas de media pagina, va el principio' ((Select-AIWebPasajes $media 'precio saco cemento' 600) -eq ($media.Substring(0, 600) + ' [...]'))
+$sale = Select-AIWebPasajes $pagina 'precio del saco de cemento' 600
+Ver 'pasajes: en una pagina larga viaja el dato, que estaba a la mitad' ($sale -match 'C\$ 345' -and $pagina.Substring(0, 600) -notmatch 'C\$ 345') $sale
+Ver 'pasajes: con el principio de la pagina y la marca del salto' ($sale.StartsWith('Materiales de construccion') -and $sale -match '(?m)^\[\.\.\.\]$' -and $sale.Length -le 660) $sale.Length
+Ver 'pasajes: la linea que nombra el dato va con las que le siguen' ($sale -match 'Precio del saco de cemento hoy\r?\nC\$ 345')
+Ver 'pasajes: sin las palabras de la busqueda en la pagina, el principio' ((Select-AIWebPasajes $pagina 'tornillos galvanizados' 600) -eq ($pagina.Substring(0, 600) + ' [...]'))
+Ver 'pasajes: una busqueda de palabras vacias, el principio' ((Select-AIWebPasajes $pagina 'que es para los' 600) -eq ($pagina.Substring(0, 600) + ' [...]'))
+Ver 'pasajes: plural y acentos no estorban' ((Select-AIWebPasajes $pagina 'PRECIOS sacos de CEMENTO' 600) -match 'C\$ 345')
+
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output "MAL = $mal"
 exit $mal
