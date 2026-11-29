@@ -95,6 +95,36 @@ Ver 'sin Invoke-Expression ni Start-Process ni cmd' ($src -notmatch 'Invoke-Expr
 Ver 'sin peticiones web' ($src -notmatch 'WebRequest|WebClient|Invoke-RestMethod|TcpClient|https?://')
 Ver 'netsh con argumentos fijos' (([regex]::Matches($src, '&\s*\$netsh[^\r\n]*')).Count -eq 1 -and $src -match '& \$netsh wlan show interfaces 2>\$null')
 
+# el reloj en la peticion (Get-AITurnMessages de bin\ai.ps1): al final del
+# mensaje del usuario de este turno, nunca en la instruccion de sistema, que
+# asi no cambia de un minuto a otro y el servidor no tiene que releerla.
+. (Join-Path $Raiz 'lib\preferencias.ps1')
+$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Raiz 'bin\ai.ps1'), [ref]$null, [ref]$null)
+$d = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-AITurnMessages' }, $true)
+. ([scriptblock]::Create($d.Extent.Text))
+$script:Web = $false; $script:Preferencias = @()
+$messages = New-Object System.Collections.ArrayList
+[void]$messages.Add(@{ role = 'system'; content = 'SIS' })
+[void]$messages.Add(@{ role = 'user'; content = 'hola' })
+$t1 = Get-AITurnMessages $false $false $true '' 1 $false $false
+$sys1 = [string]$t1[0].content
+Ver 'reloj: fuera de la instruccion de sistema' ($sys1 -notmatch 'Hoy es \d{4}-' -and $sys1 -notmatch 'respuestas anteriores') $sys1
+Ver 'reloj: al final del mensaje del usuario' ([string]$t1[1].content -match '^hola\n\nNota del programa, no del usuario: Hoy es \d{4}-\d\d-\d\d\.') $t1[1].content
+Ver 'reloj: en el primer turno, sin aviso de horas anteriores' ([string]$t1[1].content -notmatch 'respuestas anteriores')
+Ver 'reloj: la memoria queda como se escribio' ($messages[1].content -eq 'hola') $messages[1].content
+$t2 = Get-AITurnMessages $false $false $false 'ANEXO' 1 $false $false
+Ver 'reloj: detras del anexo' ([string]$t2[1].content -match '^hola\n\nANEXO\n\nNota del programa') $t2[1].content
+[void]$messages.Add(@{ role = 'assistant'; content = 'Hola.' })
+[void]$messages.Add(@{ role = 'user'; content = 'que hora es' })
+$t3 = Get-AITurnMessages $false $false $true '' 3 $false $false
+Ver 'reloj: la instruccion de sistema es la misma en el segundo turno' ([string]$t3[0].content -eq $sys1) $t3[0].content
+Ver 'reloj: el turno anterior viaja sin nota' ([string]$t3[1].content -eq 'hola') $t3[1].content
+Ver 'reloj: el turno nuevo lleva la hora y el aviso' ([string]$t3[3].content -match '(?s)^que hora es\n\nNota del programa.*respuestas anteriores') $t3[3].content
+[void]$messages.Add(@{ role = 'assistant'; content = ''; tool_calls = @() })
+[void]$messages.Add(@{ role = 'tool'; tool_call_id = 'x'; content = 'dato' })
+$t4 = Get-AITurnMessages $false $false $true '' -1 $false $false
+Ver 'reloj: sin indice, en el ultimo mensaje del usuario' ([string]$t4[3].content -match '^que hora es\n\nNota del programa' -and [string]$t4[5].content -eq 'dato')
+
 # la lectura de verdad
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $e = Get-AIEquipoText $AI_EQUIPO_GRUPOS -Reloj

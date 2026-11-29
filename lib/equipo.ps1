@@ -7,8 +7,9 @@
 #  local o el espacio en disco. Preguntar eso no necesita conexion.
 #
 #  Tres piezas:
-#    - EL RELOJ va en la instruccion de sistema de cada peticion
-#      (Get-AIClockNote): la hora y la fecha se contestan a la primera, sin
+#    - EL RELOJ va en cada peticion, al final del mensaje del usuario
+#      (Get-AIClockNote; donde y por que, en Get-AITurnMessages de
+#      bin\ai.ps1): la hora y la fecha se contestan a la primera, sin
 #      herramienta y con cualquier proveedor.
 #    - EL ATAJO (Find-AIEquipoGroups): si la pregunta pide a las claras un
 #      dato de este equipo ("cual es mi IP", "cuanta bateria me queda"), el
@@ -115,7 +116,7 @@ function Get-AIClockText {
 }
 
 function Get-AIClockNote {
-    <#  Lo que se anade a la instruccion de sistema en cada peticion. Se
+    <#  Lo que se anade al mensaje del usuario en cada peticion. Se
         conserva la fecha en formato ISO: es la que el modelo usa para fechar
         las busquedas. La zona va en frase aparte: metida entre parentesis
         junto a la hora, el modelo la repetia al contestar "que hora es".  #>
@@ -359,7 +360,7 @@ function ConvertTo-AIEquipoGroups {
 function Get-AIEquipoText {
     <#  Lee los grupos pedidos y devuelve @{ Text; Leidos; Fallidos }.
         Con -Reloj anade la fecha y la hora (para /equipo; al modelo ya le
-        llegan en la instruccion de sistema).  #>
+        llegan en cada peticion, con Get-AIClockNote).  #>
     param([string[]]$Grupos, [switch]$Reloj, [switch]$ParaModelo)
 
     $lineas   = New-Object System.Collections.ArrayList
