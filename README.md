@@ -378,6 +378,13 @@ The `.gguf` files can be different ones: what has to match
   of blank screen (measured on the author's computer).
 - The context is set by the server. With 4,096 tokens, inputs of up to about
   3,000 fit; if `HTTP 400` shows up in a long chat, use `/new`.
+- With more context, more text travels. `AI` asks the local server what
+  context the model was started with (`/v1/models`, without waking it up)
+  and scales the caps on what goes along with the question: with
+  `ctx-size = 8192`, twice as many passages from your documents and twice as
+  much text from each page it searches. Never more than double, and with
+  4,096 or when the server does not say (Ollama, the internet providers)
+  everything stays as it was.
 - Another port, other model names or another start command: `$AI_LLAMA_URL`,
   the `Model` field and `$AI_LLAMA_HINT` in `lib/providers.ps1`.
 - `AI -Check` reads `/v1/models` and, for the local providers, also checks
@@ -414,7 +421,8 @@ ai > The dollar exchange rate in Nicaragua today is 36.81 córdobas (selling)...
   whether there is a connection.
 - **What it reads**: the DuckDuckGo results (free, no key) with their
   summaries and the text of the first two pages that can be read, trimmed
-  to fit in the local server's 4096 tokens. It never requests addresses on
+  to 1,800 characters per page to fit in the local server's 4096 tokens
+  (3,600 if the server has 8192). It never requests addresses on
   the home network (127.0.0.1, 192.168.x.x...), even if a result points
   there. After searching, the model answers with temperature 0.2 to stick to
   what it read.
@@ -1094,7 +1102,8 @@ not sent and it warns you once. To allow it in one session there is
   was read is saved and not reread as long as it does not change.
 - **Caps:** 10 folders, 3000 files, 30 MB per file and 1.5 million
   characters of text per file. At most 4 passages of 700 characters travel
-  per question, because the local server has a 4096-token context.
+  per question when the local server has a 4096-token context, and up to 8
+  when it has 8192.
 - **It searches for words, not ideas.** A question without any word from the
   documents ("what color are the work clothes?" when the document says
   "uniform") may not find them. The model can still ask for them with the

@@ -8,6 +8,70 @@ Las fechas son las de los commits. Lo más nuevo va arriba.
 
 ---
 
+## 2026-11-28 — Con más contexto en el servidor, viaja más texto
+
+**La petición.** Al revisar cómo se usa Gemma 4 E4B salió que su contexto
+podía pasar de 4096 a 8192 tokens casi gratis, y se subió en el servidor
+(`ctx-size = 8192` en la sección `[gemma-4-e4b]` de `modelos.ini`). Se pidió
+subir también los topes del cliente, que estaban pensados para 4096.
+
+**Por qué doblar el contexto es barato en este modelo.** De sus 42 capas solo
+4 guardan memoria proporcional al contexto; las demás atienden con una
+ventana deslizante de 512 tokens. Medido en la laptop (GTX 1650, 32 capas en
+la gráfica): de 4096 a 8192 son unos 55 MiB más de gráfica y la misma
+velocidad (lee a 303–309 tokens/s y escribe a 17–18 en los dos casos). Con
+16384 pasa de leer a 300 a leer a 190 pasados los 6500 tokens.
+
+**No bastaba con cambiar dos cifras.** `gemma3` y `qwen` siguen con 4096 en el
+mismo servidor, y este cliente corre también en `sentinel020`, cuyo servidor
+no se ha tocado. Los topes dependen ahora del contexto real de cada modelo:
+`Get-AIContexto` (`lib/core.ps1`) se lo pregunta al servidor local en
+`/v1/models`, que en modo router da los argumentos con que lanza cada modelo
+y no despierta al que duerme. Se pregunta una vez por modelo y sesión.
+`Get-AIHolgura` lo convierte en un factor: 1 con 4096 o si el servidor no lo
+dice (Ollama, los de internet), 2 con 8192, y nunca más de 2, porque más
+texto es más tiempo de lectura y solo está medido hasta ahí. Se prefirió
+preguntar a apuntar el contexto en `providers.ps1` para que haya un solo
+sitio donde cambiarlo: si un día se vuelve a 4096 en `modelos.ini`, el
+cliente lo sigue solo.
+
+**Qué crece con el factor.**
+
+- Documentos: el tope real no eran los 3000 caracteres sino los 4 fragmentos
+  (de 700 como mucho: 2800). Crecen los dos, a 8 fragmentos y 6000
+  caracteres. No cambia cuáles son los mejores ni si la pregunta es
+  relevante; solo cuántos de los siguientes caben.
+- Búsqueda web: de 1800 a 3600 caracteres por página (de 1200 a 2400 en la
+  segunda búsqueda del turno).
+
+Lo demás sigue igual: el recorte a la mitad cuando una petición no cabe, las
+muestras de `/consulta` y la salida de los comandos guardados.
+
+**Medido.** La batería del negocio con el modelo (`tests\negocio.ps1
+-Modelo`), el mismo día, con el código anterior y con este: 91 de 91 en los
+dos. El tiempo por pregunta pasa de 4,5 a 5,0 s de media con el modelo ya
+cargado. En esa batería, 12 de 31 preguntas llevan ahora más fragmentos (de
+647 a 835 caracteres de media: sus fragmentos son cortos). Lo que la batería
+no puede decir es cuánto mejora, porque ya acertaba todo con 4 fragmentos:
+el cambio se notará en documentos largos, donde la respuesta cae en el
+quinto fragmento o más allá, y eso está sin medir. En la búsqueda, la misma
+consulta trae la segunda página con 3606 caracteres en vez de 1806.
+
+**Pruebas.** `tests\documentos.ps1` comprueba sin servidor cómo se lee el
+contexto (`--ctx-size`, repartido entre peticiones simultáneas, `meta.n_ctx`,
+por alias, 0 si no lo dice), el factor y que con el doble viajan más
+fragmentos sin cambiar los primeros. `tests\probar.ps1`: las 8 pasan.
+
+**Sin tocar, de la misma revisión.** El cliente quita y pone herramientas
+según el turno, y la plantilla de Gemma 4 las escribe antes de la
+conversación: cada cambio obliga al servidor a releerla entera (medido: 4,2 s
+frente a 0,8 s en el cuarto turno de una charla). Una charla que no cabe en
+el contexto falla en cada pregunta hasta `/new`, y una respuesta cortada por
+llenarse el contexto se da por completa. La búsqueda manda el principio de
+cada página y no los párrafos que tocan la pregunta.
+
+---
+
 ## 2026-11-24 — La hora, al final de la pregunta
 
 **La petición.** Al medir Gemma 4 E4B en equipos más modestos (Docker con
