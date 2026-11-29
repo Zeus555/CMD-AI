@@ -413,3 +413,74 @@ function Test-AIProvider {
 
     return [pscustomobject]$r
 }
+
+# ---------------------------------------------------------------------------
+#  El contexto con que el servidor local arranco el modelo. De el salen los
+#  topes de lo que viaja con una pregunta (fragmentos de documentos, texto de
+#  las paginas de una busqueda): estan pensados para 4096 tokens y crecen con
+#  el contexto. Se le pregunta al servidor en vez de apuntarlo en
+#  providers.ps1 porque este cliente corre tambien en equipos cuyo servidor
+#  tiene otro contexto, y porque asi basta con cambiarlo en un sitio.
+# ---------------------------------------------------------------------------
+$script:AIContextos = @{}
+
+function Get-AIContextoDe {
+    <#  El contexto por peticion, en tokens, del modelo $Model segun la lista
+        de /v1/models ya leida; 0 si no lo dice. llama-server en modo router
+        da los argumentos con que lanza cada modelo (status.args); con un
+        solo modelo, meta.n_ctx. Ollama y los de internet no lo dicen.  #>
+    param($Lista, [string]$Model)
+    $m = @($Lista | Where-Object { $_.id -ceq $Model -or @($_.aliases) -ccontains $Model })
+    if ($m.Count -eq 0) { return 0 }
+    $ctx = 0; $par = 1; $n = 0
+    $a = @($m[0].status.args)
+    # -c en minuscula: -C es otra cosa (la mascara de nucleos).
+    for ($i = 0; $i -lt $a.Count - 1; $i++) {
+        if ($a[$i] -cin '--ctx-size', '-c') { if ([int]::TryParse([string]$a[$i + 1], [ref]$n)) { $ctx = $n } }
+        elseif ($a[$i] -cin '--parallel', '-np') { if ([int]::TryParse([string]$a[$i + 1], [ref]$n) -and $n -gt 0) { $par = $n } }
+    }
+    # El contexto se reparte entre las peticiones simultaneas.
+    if ($ctx -gt 0) { return [int][Math]::Floor($ctx / $par) }
+    if ($m[0].meta -and [int]::TryParse([string]$m[0].meta.n_ctx, [ref]$n)) { return $n }
+    return 0
+}
+
+function Get-AIContexto {
+    <#  El contexto del modelo en el servidor de un proveedor local, o 0 si
+        es de internet, no contesta o no lo dice. Se pregunta una vez por
+        modelo y sesion; /models no despierta al modelo dormido. Si el
+        servidor no contesta no se apunta nada y se vuelve a preguntar en la
+        siguiente; por eso el plazo es de 1 s: un servidor en marcha contesta
+        en milisegundos, y con uno parado no hay que alargar la espera del
+        error que viene detras.  #>
+    param($Provider, [string]$Model)
+    if (-not $Model) { $Model = [string]$Provider.Model }
+    if ($Provider.NeedsKey -or -not $Provider.BaseUrl -or -not $Model) { return 0 }
+    $clave = "$($Provider.BaseUrl)|$Model"
+    if ($script:AIContextos.ContainsKey($clave)) { return $script:AIContextos[$clave] }
+    try {
+        $url = ([string]$Provider.BaseUrl).TrimEnd('/') + '/models'
+        $req = [System.Net.HttpWebRequest]::Create($url)
+        $req.Timeout = 1000
+        $k = [Environment]::GetEnvironmentVariable([string]$Provider.KeyVar, 'User')
+        if ($Provider.KeyVar -and $k) { $req.Headers.Add('Authorization', "Bearer $($k.Trim())") }
+        if ($url -match '^http://(localhost|127\.0\.0\.1)') { $req.Proxy = $null }
+        $resp = $req.GetResponse()
+        $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8)
+        try { $ctx = Get-AIContextoDe ($sr.ReadToEnd() | ConvertFrom-Json).data $Model } finally { $sr.Close(); $resp.Close() }
+        $script:AIContextos[$clave] = [int]$ctx
+        return [int]$ctx
+    } catch { return 0 }
+}
+
+function Get-AIHolgura {
+    <#  Por cuanto se multiplican los topes pensados para 4096 tokens: 1 con
+        ese contexto o si no se sabe, 2 con 8192. No pasa de 2: mas texto es
+        mas tiempo de lectura, y solo esta medido hasta 8192 (2026-11-28,
+        GTX 1650: pasados unos 6500 tokens la lectura baja de 300 a 190
+        tokens/s).  #>
+    param($Provider, [string]$Model)
+    $ctx = Get-AIContexto $Provider $Model
+    if ($ctx -le 4096) { return 1.0 }
+    return [Math]::Min(2.0, $ctx / 4096.0)
+}

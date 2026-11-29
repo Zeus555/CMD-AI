@@ -654,7 +654,7 @@ function Invoke-AITurn {
         $docTema = Get-AIDocTema $script:DocCarpetas
         $previa = ''
         for ($k = $base - 2; $k -ge 1; $k--) { if ($messages[$k].role -eq 'user') { $previa = [string]$messages[$k].content; break } }
-        $hall = Find-AIDocTrozos $docs.Indice $UserText $previa
+        $hall = Find-AIDocTrozos $docs.Indice $UserText $previa -Holgura (Get-AIHolgura $prov $Model)
         $partes = @()
         if (Test-AIDocCatalogoPedido $UserText) { $partes += Get-AIDocCatalogo $docs }
         if ($hall.Relevante) { $partes += Get-AIDocAnexo $hall $docTema; $docFuentes += @($hall.Trozos | ForEach-Object { $_.Fichero }) }
@@ -679,7 +679,7 @@ function Invoke-AITurn {
         }
         Write-AINote (L "buscando: $ForceQuery" "searching: $ForceQuery") $PrefixWidth -Reprefix:$avisoEnFila
         $avisoEnFila = $false
-        $w = Invoke-AIWebSearch $ForceQuery
+        $w = Invoke-AIWebSearch $ForceQuery -Holgura (Get-AIHolgura $prov $Model)
         $fuentes += $w.Sources
         # Se presenta como si el modelo hubiera pedido la busqueda: es la
         # forma en que todos los proveedores entienden "esto viene de fuera".
@@ -794,7 +794,7 @@ function Invoke-AITurn {
                     if (-not $q.Trim()) { $q = $UserText }
                     Write-AINote (L "consultando tus documentos: $q" "checking your documents: $q") $PrefixWidth -Reprefix:$avisoEnFila
                     $avisoEnFila = $false
-                    $h = Find-AIDocTrozos $docs.Indice $q $UserText
+                    $h = Find-AIDocTrozos $docs.Indice $q $UserText -Holgura (Get-AIHolgura $prov $Model)
                     if (@($h.Trozos).Count) {
                         $txt = Get-AIDocAnexo $h $docTema
                         $docFuentes += @($h.Trozos | ForEach-Object { $_.Fichero })
@@ -813,8 +813,10 @@ function Invoke-AITurn {
                     Write-AINote (L "buscando: $q" "searching: $q") $PrefixWidth -Reprefix:$avisoEnFila
                     $avisoEnFila = $false
                     # La segunda busqueda del turno lee menos: la primera ya
-                    # ocupa sitio y el servidor local tiene 4096 tokens.
-                    $w = if ($buscas -ge 2) { Invoke-AIWebSearch $q -Pages 1 -CharsPerPage 1200 } else { Invoke-AIWebSearch $q }
+                    # ocupa sitio. Los topes son para 4096 tokens en el
+                    # servidor local; con mas contexto crecen (Get-AIHolgura).
+                    $hol = Get-AIHolgura $prov $Model
+                    $w = if ($buscas -ge 2) { Invoke-AIWebSearch $q -Pages 1 -CharsPerPage 1200 -Holgura $hol } else { Invoke-AIWebSearch $q -Holgura $hol }
                     $fuentes += $w.Sources
                     $txt = $w.Text
                     # Las preferencias, repetidas detras de los resultados: en
@@ -1055,7 +1057,7 @@ function Show-AIDocsBusqueda {
     $c = $AI_COLOR
     $e = Get-AIDocsEstado { param($t) Write-Host "$($c.Dim)$t$($c.Off)" }
     if (-not $e -or -not $e.Indice.N) { Write-Host "$($c.Dim)$(L 'no hay documentos leídos. /documentos agregar <carpeta>' 'there are no documents read. /documents add <folder>')$($c.Off)"; return }
-    $h = Find-AIDocTrozos $e.Indice $Texto
+    $h = Find-AIDocTrozos $e.Indice $Texto -Holgura (Get-AIHolgura $prov $Model)
     if (-not @($h.Trozos).Count) { Write-Host "$($c.Dim)$(L "nada en los documentos sobre «$Texto»" "nothing in the documents about `"$Texto`"")$($c.Off)"; return }
     $k = 0
     foreach ($t in $h.Trozos) {

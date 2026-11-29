@@ -33,7 +33,10 @@ $AI_DOC_MAX_FICHEROS = 3000      # entre todas las carpetas
 $AI_DOC_MAX_BYTES    = 30MB      # por fichero
 $AI_DOC_MAX_TEXTO    = 1500000   # caracteres de texto por fichero
 $AI_DOC_TROZO        = 700       # caracteres de cada fragmento
-$AI_DOC_PRESUPUESTO  = 3000      # caracteres de fragmentos por pregunta (4096 tokens en el servidor local)
+# Los dos topes de lo que viaja con una pregunta, pensados para un servidor
+# local con 4096 tokens de contexto. Con mas contexto se multiplican los dos
+# (ver -Holgura en Find-AIDocTrozos y Get-AIHolgura en core.ps1).
+$AI_DOC_PRESUPUESTO  = 3000      # caracteres de fragmentos por pregunta
 $AI_DOC_MAX_TROZOS   = 4
 $AI_DOC_REVISION     = 300       # segundos entre dos revisiones de las carpetas
 $AI_DOC_COLUMNAS     = 'Columnas (primera fila): '
@@ -912,8 +915,13 @@ function Find-AIDocTrozos {
         ninguna palabra del documento salvo "uniforme").
         Con $Previa (el mensaje anterior del usuario) una pregunta corta
         como "y los sabados?" se busca junto con lo que se venia hablando;
-        las palabras de antes solo ordenan, no deciden si es relevante.  #>
-    param($Indice, [string]$Consulta, [string]$Previa = '', [int]$Max = $AI_DOC_MAX_TROZOS, [int]$Presupuesto = $AI_DOC_PRESUPUESTO)
+        las palabras de antes solo ordenan, no deciden si es relevante.
+        $Holgura multiplica los dos topes ($Max y $Presupuesto) cuando el
+        servidor tiene mas de 4096 tokens de contexto. No cambia que
+        fragmentos son los mejores ni si la pregunta es relevante: solo
+        cuantos de los siguientes caben.  #>
+    param($Indice, [string]$Consulta, [string]$Previa = '', [int]$Max = $AI_DOC_MAX_TROZOS, [int]$Presupuesto = $AI_DOC_PRESUPUESTO, [double]$Holgura = 1)
+    if ($Holgura -gt 1) { $Max = [int]($Max * $Holgura); $Presupuesto = [int]($Presupuesto * $Holgura) }
     $r = @{ Relevante = $false; Trozos = @(); Cobertura = 0.0; Terminos = @() }
     if (-not $Indice -or $Indice.N -eq 0) { return $r }
     $corte = $Consulta.IndexOf('--- contexto ---')

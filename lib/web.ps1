@@ -224,11 +224,14 @@ function Search-AIWeb {
 
 # ---------------------------------------------------------------------------
 #  Lo que recibe el modelo: los resultados con su resumen y el texto de las
-#  primeras paginas que se dejen leer. Acotado: el servidor local trabaja con
-#  4096 tokens de contexto y la conversacion tambien cuenta.
+#  primeras paginas que se dejen leer. Acotado: los topes estan pensados para
+#  un servidor local con 4096 tokens de contexto, y la conversacion tambien
+#  cuenta. $Holgura multiplica lo que se lee de cada pagina cuando el servidor
+#  tiene mas contexto (ver Get-AIHolgura en core.ps1).
 # ---------------------------------------------------------------------------
 function Invoke-AIWebSearch {
-    param([string]$Query, [int]$Pages = 2, [int]$CharsPerPage = 1800)
+    param([string]$Query, [int]$Pages = 2, [int]$CharsPerPage = 1800, [double]$Holgura = 1)
+    if ($Holgura -gt 1) { $CharsPerPage = [int]($CharsPerPage * $Holgura) }
 
     $hoy = Get-Date -Format 'yyyy-MM-dd'
     $r = Search-AIWeb $Query

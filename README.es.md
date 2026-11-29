@@ -365,6 +365,12 @@ Los `.gguf` pueden ser otros: lo que tiene que coincidir con
   (medido en el equipo del autor).
 - El contexto lo fija el servidor. Con 4.096 tokens caben entradas de hasta
   unos 3.000; si aparece `HTTP 400` en una charla larga, usa `/new`.
+- Con más contexto viaja más texto. `AI` le pregunta al servidor local con
+  qué contexto arrancó el modelo (`/v1/models`, sin despertarlo) y agranda
+  en proporción los topes de lo que acompaña a la pregunta: con
+  `ctx-size = 8192`, el doble de fragmentos de tus documentos y el doble de
+  texto de cada página buscada. Nunca más del doble, y con 4.096 o si el
+  servidor no lo dice (Ollama, los de internet) todo queda como estaba.
 - Otro puerto, otros nombres de modelo u otra orden de arranque:
   `$AI_LLAMA_URL`, el campo `Model` y `$AI_LLAMA_HINT` en `lib/providers.ps1`.
 - `AI -Check` lee `/v1/models` y, en los proveedores locales, comprueba además
@@ -399,8 +405,9 @@ ia > El precio del dólar hoy en Nicaragua es de 36.81 córdobas a la venta...
   sabe que no puede buscar y contesta con lo que sabe avisando de que puede
   estar desactualizado. `AI -Check` dice si hay salida.
 - **Qué lee**: los resultados de DuckDuckGo (gratis, sin clave) con su resumen
-  y el texto de las dos primeras páginas que se dejen leer, recortado para
-  que quepa en los 4096 tokens del servidor local. Nunca pide direcciones de
+  y el texto de las dos primeras páginas que se dejen leer, recortado a
+  1.800 caracteres por página para que quepa en los 4096 tokens del servidor
+  local (3.600 si el servidor tiene 8192). Nunca pide direcciones de
   la red de casa (127.0.0.1, 192.168.x.x...), aunque un resultado apunte ahí.
   Tras buscar, el modelo contesta con temperatura 0,2 para ceñirse a lo leído.
 - **Memoria**: se guarda la pregunta y la respuesta, no las páginas leídas.
@@ -1051,8 +1058,8 @@ que no se mandan y se avisa una vez. Para permitirlo en una sesión está
   primera vez: lo leído se guarda y no se relee mientras no cambie.
 - **Topes:** 10 carpetas, 3000 ficheros, 30 MB por fichero y 1,5 millones
   de caracteres de texto por fichero. Viajan 4 fragmentos de 700 caracteres
-  como mucho por pregunta, porque el servidor local tiene 4096 tokens de
-  contexto.
+  como mucho por pregunta cuando el servidor local tiene 4096 tokens de
+  contexto, y hasta 8 cuando tiene 8192.
 - **Busca palabras, no ideas.** Una pregunta sin ninguna palabra de los
   documentos («¿de qué color es la ropa de trabajo?» cuando el documento
   dice «uniforme») puede no encontrarlos. El modelo aún puede pedirlos con

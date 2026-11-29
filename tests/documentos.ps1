@@ -252,6 +252,11 @@ foreach ($p in '¿Cuál es la capital de Francia?', 'hola, ¿cómo estás?', '¿
 }
 $h = Find-AIDocTrozos $ix 'horario de atención, devoluciones, vacaciones, uniforme, precios, proveedores, gerente'
 Ver 'el tope de fragmentos y de caracteres' ($h.Trozos.Count -le $AI_DOC_MAX_TROZOS -and (@($h.Trozos | ForEach-Object { $_.Texto.Length }) | Measure-Object -Sum).Sum -le $AI_DOC_PRESUPUESTO + 10)
+# Con mas contexto en el servidor (-Holgura) caben mas, y los primeros no cambian.
+$h2 = Find-AIDocTrozos $ix 'horario de atención, devoluciones, vacaciones, uniforme, precios, proveedores, gerente' -Holgura 2
+$largo2 = (@($h2.Trozos | ForEach-Object { $_.Texto.Length }) | Measure-Object -Sum).Sum
+Ver 'con el doble de contexto viajan mas fragmentos, hasta el doble de tope' ($h2.Trozos.Count -gt $h.Trozos.Count -and $h2.Trozos.Count -le 2 * $AI_DOC_MAX_TROZOS -and $largo2 -le 2 * $AI_DOC_PRESUPUESTO + 10) "$($h.Trozos.Count) -> $($h2.Trozos.Count) fragmentos, $largo2 caracteres"
+Ver 'y los primeros son los mismos, con la misma relevancia' ($h2.Relevante -eq $h.Relevante -and ((@($h2.Trozos | Select-Object -First $h.Trozos.Count | ForEach-Object { $_.Texto }) -join '|') -eq (@($h.Trozos | ForEach-Object { $_.Texto }) -join '|')))
 $h = Find-AIDocTrozos $ix "resume esto`n`n--- contexto ---`nvacaciones vacaciones vacaciones"
 Ver 'el contexto entubado no cuenta como pregunta' (-not $h.Relevante)
 $an = Get-AIDocAnexo (Find-AIDocTrozos $ix '¿a qué hora abren los sábados?') 'la ferretería El Tornillo'
@@ -518,6 +523,24 @@ $o = Find-AIDocOlvido $eE 'wages'
 $eo = Update-AIDocIndice $cE $cacheE $null $eE @($o.Reglas)
 Ver 'en: el tema olvidado ya no sale' (($eo.Indice.Texto -join "`n") -notmatch 'Wages' -and ($eo.Indice.Texto -join "`n") -match 'green apron')
 Set-AIIdioma es
+
+# ---- El contexto del servidor, del que salen los topes (lib\core.ps1) ----------
+# Sin servidor: la lista de /v1/models va escrita aqui, y lo ya preguntado se
+# pone a mano para que Get-AIHolgura no salga a la red.
+. (Join-Path $root 'lib\core.ps1')
+$lista = '[{"id":"a","aliases":[],"status":{"value":"unloaded","args":["x.exe","--ctx-size","8192","--parallel","1"]}},{"id":"b","aliases":["bb"],"status":{"value":"loaded","args":["x.exe","-C","ff","-c","16384","-np","4"]}},{"id":"c","aliases":[],"meta":{"n_ctx":4096}},{"id":"d","aliases":[]}]' | ConvertFrom-Json
+Ver 'contexto: el --ctx-size con que el router lanza el modelo' ((Get-AIContextoDe $lista 'a') -eq 8192) (Get-AIContextoDe $lista 'a')
+Ver 'contexto: repartido entre las peticiones simultaneas, y por alias' ((Get-AIContextoDe $lista 'bb') -eq 4096) (Get-AIContextoDe $lista 'bb')
+Ver 'contexto: meta.n_ctx de un servidor de un solo modelo' ((Get-AIContextoDe $lista 'c') -eq 4096) (Get-AIContextoDe $lista 'c')
+Ver 'contexto: 0 si no lo dice, si el modelo no esta o si no hay lista' ((Get-AIContextoDe $lista 'd') -eq 0 -and (Get-AIContextoDe $lista 'A') -eq 0 -and (Get-AIContextoDe $null 'a') -eq 0)
+$pl = @{ BaseUrl = 'http://servidor.invalid/v1'; Model = 'a'; NeedsKey = $false; KeyVar = '' }
+foreach ($par in @(@(8192, 2.0), @(6144, 1.5), @(4096, 1.0), @(0, 1.0), @(32768, 2.0))) {
+    $script:AIContextos['http://servidor.invalid/v1|a'] = $par[0]
+    Ver "holgura: con $($par[0]) tokens, los topes por $($par[1])" ((Get-AIHolgura $pl) -eq $par[1]) (Get-AIHolgura $pl)
+}
+Ver 'holgura: a un proveedor de internet no se le pregunta, 1' ((Get-AIHolgura @{ BaseUrl = 'http://servidor.invalid/v1'; Model = 'a'; NeedsKey = $true }) -eq 1.0)
+$wp = (Get-Command Invoke-AIWebSearch).Parameters
+Ver 'la busqueda y los documentos aceptan la holgura' ($wp.ContainsKey('Holgura') -and (Get-Command Find-AIDocTrozos).Parameters.ContainsKey('Holgura'))
 
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output "MAL = $mal"
