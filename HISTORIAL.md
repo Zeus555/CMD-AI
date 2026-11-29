@@ -56,7 +56,307 @@ por pregunta, antes 6,5), el diálogo 41 de 41 y `/comando agregar` sin
 fallos. «¿Qué hora es?» y «¿qué día es hoy?» siguen contestándose bien con el
 reloj.
 
+**Con la versión en inglés.** Este cambio se hizo sobre un `main` local que
+no tenía aún la versión en inglés, y se juntó con ella el 2026-11-28. La
+etiqueta «Nota del programa, no del usuario:» y el aviso de las horas
+anteriores van ahora en los dos idiomas, con `L`, igual que la propia nota del
+reloj, y `tests/equipo.ps1` lo comprueba también en inglés. El README en
+inglés y `README.es.md` explican dónde va la hora.
+
 ---
+
+## 2026-11-19 — En inglés y en español
+
+**La petición.** Que el repositorio tenga una versión en inglés y otra en
+español; el video también, con un negocio popular en inglés; y explicar
+cuánta RAM hace falta para usarlo con fluidez. Decisiones del usuario:
+traducir el programa además de la documentación (si no, el video en inglés
+no podría enseñar salida real), el inglés primero en GitHub, una cafetería
+para el negocio y el video público en el canal A.M.
+
+**El programa habla los dos idiomas (`lib/idioma.ps1`).**
+
+- **`L 'es' 'en'`** devuelve el mensaje del idioma activo, en el sitio
+  donde se usa. Así no hay ficheros de traducciones que mantener aparte. El
+  español quedó igual byte a byte (las pruebas lo comprueban).
+- **Lo que escribe el usuario se entiende en los dos idiomas** siempre:
+  sí/yes, cancelar/cancel, «recuerda que…»/"remember that…", «aprende de los
+  documentos de…»/"learn from the documents in…", «olvida lo de…»/"forget
+  about…", «agrégame un comando para…»/"add a command to…". Las órdenes
+  tienen nombre en inglés (`/documents search`, `/command add`...) y los
+  dos nombres funcionan.
+- **Lo que va al modelo** (instrucciones, herramientas) también va en el
+  idioma activo, para que conteste en él.
+- **Cómo se elige.** Primero `-Lang`, luego `AI_LANG` y luego `"language"`
+  en settings.json. Si no hay nada de eso y la carpeta de datos ya existe,
+  español; si es la primera vez, el idioma de Windows. Lo de la carpeta es
+  por el autor: su Windows está en inglés y usa el programa en español.
+  Con solo el idioma de Windows, la actualización le habría cambiado el
+  idioma sin pedirlo. `/language en|es` lo cambia y lo guarda.
+- **La búsqueda en los documentos** tiene palabras vacías, terminaciones y
+  sinónimos en inglés, siempre activos: un negocio en español puede tener un
+  documento en inglés. Las etiquetas que el programa añade a los fragmentos
+  («Hoja:», «Diapositiva») se guardan en español y se traducen al
+  enseñarlas, así que cambiar de idioma no obliga a releer nada. La
+  excepción es Excel: en inglés, las fechas, las horas y los importes salen
+  a la americana (10/15/2026, 8:00 AM, $4.95), y sus ficheros se releen al
+  cambiar.
+- **Se hizo en paralelo**, con cuatro agentes, cada uno en su copia del
+  repositorio y con sus ficheros: el programa y las órdenes; los comandos y
+  las consultas web; los documentos, el PDF y el equipo; la cafetería de
+  prueba. Lo que quedaba en el fichero de otro se pasó de uno a otro, por
+  ejemplo el diálogo de los comandos, que vive en `ai.ps1`.
+- **Lo que cazaron las pruebas al juntarlo.** «Write a short poem about the
+  sea» traía el documento de vacaciones: «write» se queda en «writ», que
+  coincide con «writing» y «written». Se añadió a las palabras vacías, como
+  ya estaban «dime» y «explica». Las capturas, por su parte, enseñaron que
+  los grupos del equipo salían en español en inglés («reading from this
+  computer: memoria»).
+
+**La cafetería de prueba** (`tests/negocio-en.ps1`, `negocio.ps1 -Idioma en`)
+es Linden Street Coffee House: dos locales, precios en dólares y los mismos
+tipos de fichero que la panadería, con un catálogo en PDF y una factura
+escaneada como trampa.
+
+**La RAM, medida** en la laptop del autor (i5-10300H, 31,8 GB, GTX 1650 de
+4 GB):
+
+- Con Gemma 4 E4B cargado, llama-server usa unos 3,5 GB de RAM y 2,1 GB de
+  la gráfica, y escribe a unos 9 tokens por segundo. El programa en sí, unos
+  105 MB.
+- **Conclusión.** Con una gráfica NVIDIA de 4 GB, 8 GB de RAM como mínimo
+  (justo) y 16 para ir holgado. Sin gráfica, 16 como mínimo, y más lento.
+- No se midió sin gráfica ni en un equipo de 8 GB: esas cifras son
+  estimaciones y el README lo dice.
+
+**La documentación:**
+
+- `README.md` en inglés y `README.es.md` en español, con la sección del
+  idioma y la de la RAM.
+- La guía de los documentos en inglés (`docs/documents-guide.md`), con
+  ejemplos reales de la captura en inglés.
+- Este historial sigue solo en español.
+
+**El video en inglés** (`docs/video/en`), 2:09: las capturas reales del
+programa en inglés con la cafetería, la misma voz y el mismo montaje.
+Publicado en A.M., público: https://www.youtube.com/watch?v=7vM_9QslKjo. El
+título y la descripción los aprobó el usuario. La descripción del video en
+español no enlaza al de inglés: el token solo tiene permiso para subir y
+leer, no para editar.
+
+**Pruebas:**
+
+- `tests\probar.ps1`: las 8 pasan, con más comprobaciones en inglés (por
+  ejemplo, comandos 295, documentos 225, reconocer peticiones 90).
+- Las baterías del negocio sin el modelo: 0 fallos de 55 en español y 0 de
+  64 en inglés.
+- Con el modelo: 0 fallos de 91 en español y 0 de 102 en inglés.
+
+## 2026-11-18 — El video, en YouTube
+
+**La petición.** Publicar el video en el canal de YouTube y referenciarlo en
+la documentación.
+
+- **Publicado** en el canal A.M., público:
+  https://www.youtube.com/watch?v=FhrSBxF6vFE. El título y la descripción
+  los aprobó el usuario antes de subirlo; la descripción dice que la
+  terminal es salida real y que la voz es generada por IA, y enlaza el
+  repositorio y la guía.
+- **Con el subidor del canal de LinkedIn** (`D:\PRC Channel Linkedin`,
+  `services\security-alerts\lib\youtube.mjs`), no con uno nuevo: ya tiene el
+  token autorizado y antes de subir comprueba que es del canal A.M. Se mandó
+  `containsSyntheticMedia: true`; al leer el video, la API no devuelve ese
+  campo (pasa lo mismo con los videos diarios del canal), así que se ve en
+  YouTube Studio.
+- **Dónde se enlaza:** al principio del README, en la guía de los
+  documentos (con el minuto en que empieza la parte del negocio, 1:01) y en
+  `docs/video/GUION.md`.
+
+## 2026-11-18 — El video, narrado
+
+**La petición.** Ponerle audio al video: «una narración sin depender
+únicamente del texto, no una música», con la voz que ya usan los videos de
+`D:\PRC Channel Linkedin`.
+
+**Cómo.** Una línea de narración por escena (`docs/video/narracion.txt`) y
+`docs/video/voz.ps1`, que la convierte en voz por la misma vía que ese
+proyecto: `gpt-4o-mini-tts` con la voz `cedar`, en español latinoamericano
+neutro, silencio de los bordes fuera, compresión y volumen igualado con
+ffmpeg, y whisper-1 para comprobar que la toma dice el guion. Está escrito en
+PowerShell, con `HttpClient` de .NET, sin añadir nada al equipo. `montar.ps1`
+pone cada toma medio segundo después de que empiece su escena y alarga la
+escena si la voz no cabe.
+
+- **Lo que se descartó.** Las voces de Windows (solo hay en inglés) y una
+  voz local (Kokoro pide Python, que no está). La música tampoco: no se pidió.
+- **Lo que cazó Whisper.** La escena «pregunta» acababa en «No lo inventa.»,
+  y en las tres tomas esa frase no se oía. Se reescribió («no lo inventa: te
+  dice que no viene») y pasó a la primera. En la final, una toma sonó «PRC,
+  ahí, 2.0»: «a i» dicho deprisa suena a «ahí». Se repitió hasta que Whisper
+  oyó «PRC AI 2.0».
+- **Duración.** De 1:59 a 2:13: la voz manda, y cinco escenas se alargan
+  entre 0,4 y 4 s, quedándose en su último fotograma.
+- **Las tomas van en git** (1,7 MB en MP3) con `voz.json`: con ellas el video
+  se vuelve a montar sin volver a pagar la voz. Costó unos 5 centavos.
+
+**Pruebas.** `hyperframes check`: 0 errores y el audio sin avisos. El render
+(2:13, 8,6 MB) se midió con ffmpeg: la pista de audio dura lo mismo que el
+video, la voz entra a los 0,5 s, el volumen integrado es de −13,6 LUFS y el
+pico, de −2,2 dBTP. Medido, no escuchado: falta que alguien lo oiga.
+`tests\probar.ps1`: las 8 pasan.
+
+## 2026-11-18 — Leer los PDF
+
+**La petición.** Que lea los PDF: «es de los documentos más comunes que
+existen». Hasta ahora se decía cuáles había y que se pasaran a Word.
+
+**Por qué ahora sí, y qué cambió de la decisión anterior.** Se habían dejado
+fuera porque, sin una biblioteca, sus tipos de letra dan texto roto en
+muchos ficheros, y un texto roto acaba en datos falsos. El riesgo sigue: lo
+que cambia es que ahora se mide. Se cuentan las letras que no se pudieron
+descifrar y se mira si lo leído parece texto. Un PDF que no pasa no se lee, y
+se dice por qué. Así se leen los PDF normales y se rechazan los raros, en
+vez de rechazarlos todos.
+
+**Cómo, sin dependencias (`lib/pdf.ps1`).**
+
+- **Fichero en Latin-1.** Se lee así, que es un carácter por byte, y las
+  expresiones regulares de .NET hacen el trabajo pesado: los objetos, los
+  streams (Flate con el `DeflateStream` de .NET, ASCII85, hexadecimal), los
+  objetos guardados dentro de streams (`/ObjStm`, lo que hacen Word y Chrome)
+  y el contenido de cada página.
+- **No se lee la tabla xref:** se recorre el fichero. Vale también cuando la
+  tabla está mal, y si un objeto sale dos veces vale el último.
+- **Cada letra se descifra con su tipo de letra:** con su tabla ToUnicode
+  y, si no la trae, con su codificación (WinAnsi, MacRoman) y los nombres de
+  `/Differences` (`/aacute` es «á»).
+- **La posición decide el texto.** Con la matriz de texto y la de la
+  página, y el ancho de cada letra: un hueco pequeño es un espacio, uno de
+  columna es ` | `, un salto grande es un párrafo. Los títulos se sacan por
+  el tamaño de la letra (o por ser una línea corta toda en negrita) y salen
+  como `# título`, igual que con Word, para que los fragmentos lleven su
+  apartado y se pueda olvidar un apartado de un PDF.
+- **Lo que no se lee:** escaneados (sin texto; la capa de un OCR sí se lee),
+  protegidos (se propone imprimirlos en «Microsoft Print to PDF») y los que
+  tienen más de un 5 % de letras sin descifrar o no parecen texto.
+- **Lo leído se guarda como lo demás.** Un PDF que antes salió como
+  «todavía no sé leerlos» se vuelve a probar solo, sin `/documentos
+  actualizar`.
+
+**Velocidad, lo que más costó.** La primera versión tardaba 25 s en 15
+páginas de Chrome, que coloca cada letra por separado (53.000 operaciones).
+En PowerShell 5.1 cada llamada a una función cuesta unos 85 µs, y había
+varias por letra (convertir un número, por ejemplo: 87 µs como función,
+2,5 µs con `[double]::TryParse` en línea). El bucle del contenido se
+reescribió sin llamadas por letra, con variables locales y con una tabla por
+código para la letra y su ancho. `[void]` se cambió por `$null =`, que es
+cuatro veces más rápido. Quedó en 3 s: unas 8 veces más rápido. Es el peor
+caso, y solo la primera vez.
+
+**Una regresión que sacó el PDF.** Con el catálogo de pasteles ya legible,
+«¿cuánto cuesta el horno que necesitamos?» dejó de traer la presentación del
+horno. El catálogo dice «cuesta» y «costo», y esas palabras pesaban lo mismo
+que «horno». Las palabras de una categoría, las que tienen sinónimos
+(precio, horario, empleado…), dicen de qué va la pregunta, no de qué cosa:
+ahora pesan 0,6, y sus sinónimos 0,3. No se cambió el texto de la prueba
+para esquivarlo: en un negocio de verdad los catálogos dicen «cuesta».
+
+**Pruebas.**
+
+- **`tests/hacer-pdf.ps1`** escribe PDF de verdad, sin bibliotecas.
+  Pueden ir comprimidos, con objetos dentro de streams y tabla xref en
+  stream, con tipos de letra recortados con ToUnicode, con letras por su
+  nombre, con palabras separadas solo por desplazamientos y con tablas en
+  columnas.
+- **`documentos.ps1`** prueba doce casos de PDF, incluidos los que no se
+  leen: escaneado, protegido, sin tabla de letras y roto.
+- **`negocio.ps1`**: el catálogo de pasteles es ahora un PDF, coherente
+  con los precios del Excel. La trampa pasa a ser una factura escaneada.
+  Hay dos preguntas nuevas que salen del PDF; son 34 en total y pasan
+  todas.
+- **Comprobado a mano** con PDF reales de Edge (`--print-to-pdf`) y de
+  «Microsoft Print to PDF» (TrueType de Windows, dos páginas): salen los
+  títulos, las tablas y los acentos. Con un PDF hecho por Word no se probó:
+  no estaba instalado. Las 8 pruebas de `tests\probar.ps1` pasan.
+
+**El video** se volvió a grabar con la captura 3 nueva. La segunda pregunta
+es el precio de un pastel, que sale del PDF, y `/documentos buscar` enseña
+ese fragmento con su apartado. Lo que dice que no puede leer ya no es «el
+PDF», sino la factura escaneada.
+
+---
+
+## 2026-11-18 — Guía de los documentos y un video de presentación
+
+**Las peticiones.** «La documentación correspondiente» de lo último que se
+añadió (las carpetas de documentos, olvidar y la batería `negocio.ps1`), y un
+video corto con lo más relevante de PRC AI 2.0, hecho por la misma vía barata
+que los videos de `D:\PRC Channel Linkedin`.
+
+**La guía, `docs/guia-documentos.md`.** El README explica cómo funciona; la
+guía es para el dueño de un negocio sin conocimientos técnicos: preparar la
+carpeta, qué formatos sirven y qué hacer con los PDF, cómo preguntar, cómo
+comprobar de dónde sale un dato, olvidar y deshacer, privacidad, preguntas
+frecuentes y una chuleta. Sus ejemplos son salidas reales con Gemma 4 E4B y
+la panadería de las pruebas, no inventadas.
+
+**Lo que no cuadraba en el README con el código:**
+
+- **Deshacer un olvido.** Decía que todo se deshace con `/documentos
+  recordar`. No es así con una carpeta ni con «todo»: la carpeta sale de la
+  lista (y «todo» borra también la lista de olvidos). Se vuelve a leer con
+  `/documentos agregar`.
+- **Formatos.** Faltaban `.docm`, `.xlsm`, `.pptm`, `.markdown`, `.htm` y
+  `.yaml`, que sí se leen, y que se saltan los ocultos y los temporales de
+  Office.
+- **`/documentos quitar`** pide el nombre corto de la carpeta (`mi-negocio`),
+  no la ruta; no lo decía.
+- **La tabla del modo interactivo** no tenía ni las preferencias ni los
+  documentos.
+
+**El video, `docs/video/`.** 1:59, 1920×1080, en español, sin voz ni música:
+en LinkedIn el video arranca sin sonido, así que todo se lee. Coste cero: no
+usa ningún modelo de pago.
+
+- **Misma vía que el canal de LinkedIn:** HyperFrames, HTML que se renderiza
+  a MP4 fotograma a fotograma, con GSAP. Se usó la versión ya descargada en
+  el equipo (0.8.221).
+- **La terminal del video es real.** `capturar.ps1` lanza el `AI` de verdad
+  con lo que se teclea ya escrito, y `montar.ps1` copia las líneas de esas
+  capturas por su número; donde se salta un trozo sale `...`. Solo cambia el
+  ritmo, y el pie de cada escena lo dice.
+  - **La primera idea**, sacar las funciones del árbol de sintaxis como en
+    `negocio.ps1`, servía para las preguntas pero no para los diálogos
+    (aprender, olvidar, comandos), que viven en el bucle del REPL. Se probó
+    a darle la entrada por tubería al REPL entero, y con la entrada
+    redirigida `ai.ps1` la toma toda como una sola pregunta (el modo
+    `type fichero | AI`). La captura corre sobre una copia de `bin\` y
+    `lib\` con dos cambios, los dos de la entrada: se salta ese desvío y
+    `Read-AILine` repite lo leído, para que se vea qué se tecleó.
+  - **Con `-File` o `.` (dot-source), no con `&`.** Lanzado con `& ai.ps1`,
+    el bloque `{ Add-AIToken ... }.GetNewClosure()` del streaming no
+    encuentra la función y el turno falla: las funciones del script no
+    quedan en el ámbito global.
+- **Sin datos personales.** La captura usa una carpeta de datos vacía
+  (`LOCALAPPDATA` propio) y el usuario «usuario», así que el prompt sale como
+  `Usuario >`. Las preguntas se eligieron para no enseñar la IP, la wifi ni el
+  nombre del equipo.
+- **Lo que cazó la revisión de fotogramas:** líneas sin prefijo a las que el
+  montaje les ponía un `ia >` que el programa no escribió (habría sido un
+  dato falso en pantalla), y el cursor al final de la línea mientras se
+  tecleaba.
+- **El tiempo de lectura manda sobre la duración.** `hyperframes check` avisó
+  de que las respuestas finales se iban a los 2,5 s, cuando una frase de 30
+  palabras pide unos 7. Ahora la pausa tras cada respuesta crece con lo que
+  hay que leer, y para seguir por debajo de 2 minutos se teclea más rápido y
+  se quitaron dos confirmaciones intermedias. Aun así, las respuestas largas
+  están por debajo de ese mínimo: con once funciones en 2 minutos, el título
+  de cada escena lleva el mensaje y la terminal es la prueba.
+- **El MP4 no va en git** (`docs/video/renders/` está en `.gitignore`).
+  `tools/build.ps1` pasa ahora también por `docs\`, porque los dos scripts
+  del video llevan acentos y necesitan BOM.
+
+**Pruebas.** `tests\probar.ps1`: las 8 pasan. No se tocó el código del programa (`bin\` y `lib\`).
 
 ## 2026-11-17 — Olvidar, y una batería con un negocio entero
 
