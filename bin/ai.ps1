@@ -312,10 +312,20 @@ function Write-AINote {
 
 function Get-AITurnMessages {
     <#  La memoria tal cual, con una nota al final de la instruccion de
-        sistema: la fecha y la hora del reloj del equipo (sin ellas "hoy" y
-        "ahora" no significan nada para el modelo), si puede buscar y si puede
-        leer los datos del equipo. La nota no se guarda: se recalcula en cada
-        peticion porque el reloj avanza y la conexion va y viene.
+        sistema (si puede buscar, si puede leer los datos del equipo, sus
+        documentos y sus preferencias) y, al final del mensaje del usuario de
+        este turno, la fecha y la hora del reloj del equipo (sin ellas "hoy" y
+        "ahora" no significan nada para el modelo). Nada de eso se guarda: se
+        recalcula en cada peticion porque el reloj avanza y la conexion va y
+        viene.
+        EL RELOJ VA AL FINAL, Y NO EN LA INSTRUCCION DE SISTEMA, a proposito.
+        El servidor local reaprovecha lo que ya leyo mientras el principio de
+        la peticion no cambie, y la hora cambia cada minuto. En la instruccion
+        de sistema obligaba a releer todo lo de detras: unos 570 tokens con
+        las herramientas, 2,7 s en la GTX 1650 y de 15 a 33 s en un equipo sin
+        grafica dedicada (medido el 2026-11-24). Ponerla al final de la
+        instruccion de sistema no basta: la plantilla de Gemma 4 escribe las
+        herramientas DETRAS del texto de sistema.
         Con -Anexo, lo que el programa ya leyo del equipo para esta pregunta
         viaja pegado al mensaje del usuario (el de la posicion -Indice), solo
         en la peticion: en la memoria queda la pregunta tal como se escribio.
@@ -326,13 +336,7 @@ function Get-AITurnMessages {
     param([bool]$Ofrece, [bool]$Red, [bool]$OfreceEquipo, [string]$Anexo, [int]$Indice = -1, [bool]$SinHerramientas, [bool]$OfreceComandos,
           [string]$Documentos, [bool]$OfreceDocumentos)
     $arr  = $messages.ToArray()
-    $nota = Get-AIClockNote
-    if ($arr.Count -gt 2) {
-        # Con turnos anteriores en la memoria, Gemma 4 E4B llego a copiar la
-        # hora y el precio de su respuesta anterior (cambiando los segundos)
-        # en vez de volver a leerlos.
-        $nota += ' Las horas, precios y demas datos que aparecen en respuestas anteriores de esta conversacion eran de aquel momento y pueden haber cambiado: si te los vuelven a pedir, no los copies; usa la hora de esta nota o vuelve a pedir la herramienta.'
-    }
+    $nota = ''
     if ($OfreceEquipo) {
         $nota += ' Tienes la herramienta datos_equipo, que lee los datos del equipo del usuario y de su red local (bateria, internet, wifi, direccion IP, Windows, procesador, memoria, discos, grafica). Usala cuando el usuario pregunte por los datos de su propio equipo: esos no te los sabes, asi que no los des de memoria. Lo demas, incluidos los datos de cualquier otro aparato, se contesta como siempre.'
     }
@@ -363,8 +367,21 @@ function Get-AITurnMessages {
     $nota += ' ' + (Get-AIPreferenciasNota $script:Preferencias)
     $sys = @{ role = 'system'; content = ([string]$arr[0].content + "`n" + $nota).Trim() }
     $resto = @($arr | Select-Object -Skip 1)
-    if ($Anexo -and $Indice -ge 1 -and $Indice -lt $arr.Count) {
-        $resto[$Indice - 1] = @{ role = 'user'; content = ([string]$arr[$Indice].content + "`n`n" + $Anexo) }
+    # El mensaje del usuario de este turno: el de -Indice o, sin el, el ultimo.
+    if ($Indice -lt 1 -or $Indice -ge $arr.Count) {
+        $Indice = -1
+        for ($k = $arr.Count - 1; $k -ge 1; $k--) { if ($arr[$k].role -eq 'user') { $Indice = $k; break } }
+    }
+    if ($Indice -ge 1) {
+        $reloj = 'Nota del programa, no del usuario: ' + (Get-AIClockNote)
+        if ($Indice -gt 1) {
+            # Con turnos anteriores en la memoria, Gemma 4 E4B llego a copiar la
+            # hora y el precio de su respuesta anterior (cambiando los segundos)
+            # en vez de volver a leerlos.
+            $reloj += ' Las horas, precios y demas datos que aparecen en respuestas anteriores de esta conversacion eran de aquel momento y pueden haber cambiado: si te los vuelven a pedir, no los copies; usa la hora de esta nota o vuelve a pedir la herramienta.'
+        }
+        $extra = @(@($Anexo, $reloj) | Where-Object { $_ }) -join "`n`n"
+        $resto[$Indice - 1] = @{ role = 'user'; content = ([string]$arr[$Indice].content + "`n`n" + $extra) }
     }
     return @($sys) + $resto
 }

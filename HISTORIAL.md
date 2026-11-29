@@ -8,6 +8,56 @@ Las fechas son las de los commits. Lo más nuevo va arriba.
 
 ---
 
+## 2026-11-24 — La hora, al final de la pregunta
+
+**La petición.** Al medir Gemma 4 E4B en equipos más modestos (Docker con
+los límites de un portátil antiguo, y `sentinel020`, sin gráfica dedicada)
+salió que la mitad del tiempo de una pregunta corta era releer el principio
+de la petición. Se pidió mover la hora al final para que los equipos lentos
+no relean todo cada minuto.
+
+**Por qué pasaba.** `llama-server` reaprovecha lo que ya leyó mientras el
+principio de la petición no cambie. La nota del reloj iba al principio de la
+instrucción de sistema, y la hora cambia cada minuto: la primera pregunta de
+cada minuto releía todo lo de detrás (las notas, las herramientas y, en el
+modo interactivo, la conversación entera). En el modo de una respuesta casi
+todas las preguntas caen en un minuto nuevo.
+
+**Al final de la instrucción de sistema no bastaba.** La plantilla de Gemma 4
+escribe las declaraciones de herramientas DETRÁS del texto de sistema
+(comprobado con `/apply-template`), así que la hora habría seguido delante de
+ellas. Ahora la nota del reloj va al final del mensaje del usuario de este
+turno, solo en la petición, detrás del anexo si lo hay, con «Nota del
+programa, no del usuario:» delante. En la memoria queda la pregunta tal como
+se escribió, igual que con los anexos. El aviso de que las horas de
+respuestas anteriores ya no valen va con ella, y solo cuando hay turnos
+anteriores (antes saltaba también en la segunda vuelta de un turno con
+herramientas). La instrucción de sistema ya no cambia de un minuto a otro ni
+del primer turno al segundo.
+
+**Medido con el cliente real** (`-NoWeb`, sin preferencias ni documentos),
+lo que relee el servidor en cada pregunta:
+
+| Equipo | Minuto nuevo, antes → ahora | Mismo minuto, antes → ahora |
+|---|---|---|
+| Laptop, GTX 1650 | 572 tok, 2,7 s → 117 tok, 1,2 s | 9–15 tok, 0,6 s → 114–120 tok, 1,0 s |
+| `sentinel020`, Vulkan en Radeon Vega 8 | 572 tok, 14,1 s → 117 tok, 9,0 s | 9–15 tok, 5,4 s → 114–120 tok, 9,0 s |
+
+Lo que se paga: unos 100 tokens fijos en cada pregunta, porque la nota se
+lee siempre. Dentro del mismo minuto es algo más lento que antes (0,4 s en
+la laptop, 3,5 s en `sentinel020`, donde la gráfica integrada cobra unos 5 s
+fijos por petición). Lo que se gana es mayor: la primera pregunta de cada
+minuto, y en el modo interactivo ya no se relee la conversación entera, solo
+el turno anterior y el nuevo.
+
+**Pruebas.** `tests/equipo.ps1` comprueba sin modelo dónde va la nota (nueve
+casos). `probar.ps1 -Modelo` pasa entero: el negocio 86 de 86 (media de 6,9 s
+por pregunta, antes 6,5), el diálogo 41 de 41 y `/comando agregar` sin
+fallos. «¿Qué hora es?» y «¿qué día es hoy?» siguen contestándose bien con el
+reloj.
+
+---
+
 ## 2026-11-17 — Olvidar, y una batería con un negocio entero
 
 Esta entrada y la de documentos, de la rama `documentos`, se fusionaron

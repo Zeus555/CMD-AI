@@ -347,8 +347,14 @@ ia > Son las 11:01 a. m. del domingo 15 de noviembre de 2026.
 
 Funciona con tres piezas (`lib/equipo.ps1`):
 
-- **El reloj** viaja en la instrucción de sistema de cada pregunta: la hora y
-  la fecha se contestan a la primera, con cualquier proveedor.
+- **El reloj** viaja con cada pregunta, pegado al final de tu mensaje solo en
+  la petición (en la memoria queda la pregunta tal como la escribiste): la
+  hora y la fecha se contestan a la primera, con cualquier proveedor. Va al
+  final y no en la instrucción de sistema porque cambia cada minuto, y el
+  servidor local solo reaprovecha lo ya leído mientras el principio de la
+  petición no cambia. En la instrucción de sistema obligaba a releer unos 570
+  tokens cada minuto: 2,7 s con una GTX 1650 y de 15 a 33 s en un equipo sin
+  gráfica dedicada.
 - **El atajo**: si la pregunta pide a las claras un dato de este equipo («cuál
   es mi IP», «cuánta batería me queda», «cuánta RAM tiene esta laptop»), `AI`
   lo lee antes de preguntar al modelo y se lo pasa junto a la pregunta. Así
